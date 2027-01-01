@@ -1,4 +1,4 @@
-"""Apply a batch of skill or MCP switches to the user's Codex defaults."""
+"""Apply a batch of skill, MCP or plugin switches to the user's Codex defaults."""
 from collections import Counter
 import json
 from pathlib import Path
@@ -9,7 +9,10 @@ import tomllib
 from backend import EditorError
 from backend.codex_client import codex_executable
 from backend.mcp_inventory import read_servers
+from backend.plugin_inventory import read_plugins
 from backend.skill_inventory import read_skills
+
+LIBRARIES = ("skills", "mcps", "plugins")
 
 
 def require(condition, message="Unsupported Codex settings layout. No files were changed."):
@@ -110,8 +113,17 @@ def set_server(text, expected, item, enabled):
     return set_flag(text, path, enabled)
 
 
+def set_plugin(text, expected, item, enabled):
+    owner = item["_pluginId"]
+    settings = expected.get("plugins", {}).get(owner)
+    require(isinstance(settings, dict) and settings.get("enabled") is item["enabled"],
+            "The plugin settings have changed. Refresh the list.")
+    settings["enabled"] = enabled
+    return set_flag(text, ("plugins", owner), enabled)
+
+
 def update_settings(data, kind, changes, records):
-    require(kind in ("skills", "mcps") and isinstance(changes, list) and changes, "No valid switches selected.")
+    require(kind in LIBRARIES and isinstance(changes, list) and changes, "No valid switches selected.")
     by_key = {s["key"]:s for s in records}
     counts = Counter(s["name"] for s in records)
     require(len(by_key) == len(records), "Ambiguous entries. Refresh the list.")
@@ -127,6 +139,8 @@ def update_settings(data, kind, changes, records):
         previous = text
         if kind == "skills":
             text = set_skill(text, expected, item, enabled, counts[item["name"]] == 1)
+        elif kind == "plugins":
+            text = set_plugin(text, expected, item, enabled)
         else:
             text = set_server(text, expected, item, enabled)
         require(text != previous, "A different rule controls this item. Review the override before changing it.")
@@ -140,13 +154,14 @@ def update_settings(data, kind, changes, records):
 
 def library_plan(home, data, kind, changes):
     """Re-discover trusted selectors instead of taking paths or TOML keys from the UI."""
-    require(kind in ("skills","mcps"), "Unknown inventory.")
+    require(kind in LIBRARIES, "Unknown inventory.")
     try:
         executable = codex_executable()
         if kind == "skills":
             records, issues = read_skills(executable, Path.home(), home=home)
         else:
-            records, issues = read_servers(executable, Path.home(), home, tomllib.loads(data.decode("utf-8")))
+            read = read_plugins if kind == "plugins" else read_servers
+            records, issues = read(executable, Path.home(), home, tomllib.loads(data.decode("utf-8")))
     except (ValueError, OSError, TypeError, AttributeError, KeyError, subprocess.SubprocessError):
         raise EditorError("Codex could not verify the current list. Refresh and try again.") from None
     require(not issues, "Codex returned an incomplete list. Refresh before saving changes.")

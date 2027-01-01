@@ -228,6 +228,7 @@ function receive(res) {
     lastLibrarySave = pendingLibrary
     syncUndo()
     inventories[pendingLibrary].didSave()
+    if (pendingLibrary === 'plugins') refreshPluginTools()
     notify('Saved global defaults. Restart Codex to use the changes.')
     return
   }
@@ -236,6 +237,7 @@ function receive(res) {
     const previous = inventories[lastLibrarySave]
     lastLibrarySave = ''
     previous.invalidate()
+    if (previous.id === 'plugins') refreshPluginTools()
     syncUndo()
     if (page === previous.id) previous.open()
     previous.element('Mark').hidden = true

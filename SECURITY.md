@@ -20,6 +20,6 @@ If you accidentally publish a credential, revoke or rotate it with its provider 
 
 ## What the app can access
 
-Kittiwake runs with your macOS account’s file permissions. It reads local profiles, specialists, and model catalogs, and uses the installed Codex CLI to discover skills and MCP servers. The editor can display specialist instructions, skill descriptions, paths, and server origins. Review these before sharing your screen.
+Kittiwake runs with your macOS account’s file permissions. It reads local profiles, specialists, and model catalogs, and uses the installed Codex CLI to discover skills, MCP servers and installed plugins. The editor can display specialist instructions, skill and plugin descriptions, paths, and server origins. Review these before sharing your screen.
 
 Saving keeps one unencrypted undo copy in your Codex home. It can contain credentials from a previous version of a settings file. Choose **Kittiwake → Settings → Delete undo copy** to remove it without restoring the old settings. See [storage and privacy](docs/setup.md#storage-and-privacy) for file locations and what remains after uninstalling.

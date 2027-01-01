@@ -87,7 +87,7 @@ def with_server(executable, cwd, query, timeout=10, home=None):
         raise TimeoutError("Codex did not respond in time.")
 
     try:
-        send("initialize", {"clientInfo":{"name":"kittiwake", "title":"Kittiwake", "version":"1.8.0"}}, 1)
+        send("initialize", {"clientInfo":{"name":"kittiwake", "title":"Kittiwake", "version":"1.9.0"}}, 1)
         receive(1)
         send("initialized", {})
         seq = 1

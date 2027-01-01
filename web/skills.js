@@ -1,6 +1,6 @@
 'use strict'
 
-// Both lists are user-wide. Each keeps its own search, staged switches and in-flight refresh.
+// Each user-wide list keeps its own search, staged switches and in-flight refresh.
 const sources = {
   personal: {name:'Personal', icon:'user'},
   plugins: {name:'Plugins', icon:'plugin'},
@@ -13,6 +13,11 @@ const mcpGroups = {
   installed: {name:'Installed', icon:'download', hint:'From apps, plugins and other providers'}
 }
 const mcpSources = {all:'All sources', personal:'Direct setup', plugins:'Plugins', other:'Other'}
+const pluginGroups = {
+  marketplace: {name:'Marketplace', icon:'storefront'},
+  included: {name:'Included', icon:'stack', hint:'Provided with Codex'}
+}
+const pluginStates = {all:'All states', enabled:'Enabled', disabled:'Disabled'}
 
 function transportType(server) {
   if (server.transport === 'stdio') return 'Local process'
@@ -24,10 +29,9 @@ function transportType(server) {
 }
 
 class Inventory {
-  constructor(id, title, prefix, noun) {
-    Object.assign(this, {id, title, prefix, noun})
+  constructor(id, title, prefix, noun, glyph, groups) {
+    Object.assign(this, {id, title, prefix, noun, glyph, groups})
     this.items = null
-    this.groups = id === 'mcps' ? mcpGroups : sources
     this.source = 'all'
     this.groupOverrides = new Map()
     this.group = 'all'
@@ -39,15 +43,19 @@ class Inventory {
   }
 
   element(suffix) { return $(this.prefix+suffix) }
-  filterId(key) { return (this.id === 'skills' ? 'filter' : 'mcpFilter')+key }
-  defaultGroup(item) { return this.id === 'skills' ? item.category : 'installed' }
+  filterId(key) { return (this.id === 'skills' ? 'filter' : this.prefix+'Filter')+key }
+  defaultGroup(item) { return this.id === 'mcps' ? 'installed' : item.category }
   groupFor(item) {
     return this.groupOverrides.get(item.key) ?? this.defaultGroup(item)
   }
-  matchesSource(item) { return this.source === 'all' || this.source === item.category }
+  matchesSource(item) {
+    // Keep rows in place while switches are staged. Filter by the saved state.
+    const value = this.id === 'plugins' ? (item.enabled ? 'enabled' : 'disabled') : item.category
+    return this.source === 'all' || this.source === value
+  }
 
   nav() {
-    return `<button id="${this.id}Nav">${icon(this.id === 'mcps' ? 'server' : 'library')}<span>${this.title}</span>
+    return `<button id="${this.id}Nav">${icon(this.glyph)}<span>${this.title}</span>
       <b id="${this.prefix}Mark" aria-label="Unsaved changes" ${this.changes.size ? '' : 'hidden'}>•</b></button>`
   }
 
@@ -65,6 +73,7 @@ class Inventory {
         <div class="skill-tools">
           <div id="${k}Filters" class="segments" role="group" aria-label="Filter by group"></div>
           ${this.id === 'mcps' ? '<select id="mcpSource" aria-label="Filter MCP servers by source"></select>' : ''}
+          ${this.id === 'plugins' ? '<select id="pluginSource" aria-label="Filter plugins by saved state"></select>' : ''}
           <input id="${k}Search" type="search" aria-label="Search ${this.noun}s" placeholder="Search ${this.noun}s" spellcheck="false" autocomplete="off">
         </div>
         <div class="library-edits row" id="${k}Edits" hidden>
@@ -96,7 +105,7 @@ class Inventory {
       this.renderResults()
       $(this.id).scrollTop = 0
     }
-    if (this.id === 'mcps') $('mcpSource').onchange = event => {
+    if (this.element('Source')) this.element('Source').onchange = event => {
       this.source = event.target.value
       this.render()
       $(this.id).scrollTop = 0
@@ -107,12 +116,12 @@ class Inventory {
 
   discard() {
     this.changes.clear()
-    this.renderResults()
+    this.render()
     reportDirty()
   }
 
-  invalidate() {
-    this.changes.clear()
+  invalidate(keepChanges = false) {
+    if (!keepChanges) this.changes.clear()
     this.items = null
     this.expected = null
     this.invalidated = this.loading
@@ -140,8 +149,8 @@ class Inventory {
     } else {
       this.error = ''
       this.items = data[this.id]
-      this.groupOverrides = this.id === 'mcps' ?
-        new Map((data.customKeys || []).map(key => [key, 'custom'])) :
+      if (this.id === 'mcps') this.groupOverrides = new Map((data.customKeys || []).map(key => [key, 'custom']))
+      if (this.id === 'skills') this.groupOverrides =
         new Map(Object.entries(data.skillGroups || {}).filter(([, group]) => Object.hasOwn(sources, group)))
       this.issues = data.issues || 0
       if (this.expected) {
@@ -171,6 +180,11 @@ class Inventory {
     this.refresh()
   }
 
+  hasMissingChanges() {
+    return this.items && [...this.changes].some(([key, enabled]) =>
+      !this.items.some(item => item.key === key && item.editable && item.enabled !== enabled))
+  }
+
   render() {
     const list = this.items || []
     const refresh = $('refresh'+this.title)
@@ -178,12 +192,14 @@ class Inventory {
     refresh.innerHTML = icon('refresh')+(this.loading ? 'Refreshing…' : this.error ? 'Try again' : 'Refresh')
     const warning = this.element('Warning')
     warning.textContent = this.error ||
+      (this.hasMissingChanges() ? 'A pending tool changed or is no longer available. Restore its plugin or discard this page’s changes before saving.' : '') ||
       (this.issues ? 'This list may be incomplete. Codex reported '+this.issues+(this.issues === 1 ? ' issue.' : ' issues.')+' Refresh before making changes.' : '')
     warning.hidden = !warning.textContent
     this.element('Search').disabled = !list.length
-    if (this.id === 'mcps') {
-      const select = $('mcpSource')
-      select.innerHTML = Object.entries(mcpSources).filter(([key]) => key === 'all' || list.some(s => s.category === key))
+    const select = this.element('Source')
+    if (select) {
+      const options = this.id === 'plugins' ? pluginStates : mcpSources
+      select.innerHTML = Object.entries(options).filter(([key]) => this.id === 'plugins' || key === 'all' || list.some(s => s.category === key))
         .map(([key, label]) => `<option value="${key}">${label}</option>`).join('')
       select.value = this.source
       select.disabled = !list.length
@@ -220,6 +236,7 @@ class Inventory {
       (size ? ' selected' : ' enabled')+' · Global defaults'
     count.title = 'Defaults across profiles. Named profiles and projects can override them.'
     this.element('Edits').hidden = this.element('Mark').hidden = !size
+    this.element('Review').disabled = !this.items || this.loading || !!this.error || !!this.issues || this.hasMissingChanges()
     this.element('Pending').textContent = size+(size === 1 ? ' pending change' : ' pending changes')
     if (!this.items) {
       results.innerHTML = this.loading ? '<p class="skill-empty">Reading '+this.noun+'s from Codex…</p>' : ''
@@ -234,6 +251,7 @@ class Inventory {
       this.items.forEach((s, i) => {
         if (!this.matchesSource(s) || this.groupFor(s) !== key) return
         if (query && ![s.title, s.name, s.plugin, s.description, s.short, s.path, transportType(s), s.endpoint,
+          s.marketplace, s.developer, s.version, ...(s.skills || []), ...(s.servers || []),
           ...(s.locations || []).flatMap(loc => [loc.label, loc.path]),
           s.included ? 'included with codex' : ''].some(v => v?.toLowerCase().includes(query))) return
         rows.push(this.row(s, i))
@@ -246,9 +264,9 @@ class Inventory {
         </section>`
     }
     const noun = this.noun+'s'
-    const empty = !this.items.length ? (this.id === 'skills' ? 'Codex reported no installed skills.' : 'No MCP servers configured.') :
+    const empty = !this.items.length ? (this.id === 'mcps' ? 'No MCP servers configured.' : 'Codex reported no installed '+noun+'.') :
       query ? 'No '+noun+' match this search.' :
-      this.source !== 'all' ? 'No MCP servers match these filters.' :
+      this.source !== 'all' ? 'No '+noun+' match these filters.' :
       this.id === 'mcps' ? 'No servers in this group. Choose All and click a server’s ⓘ to change its group.' :
       'No '+noun+' in this group.'
     results.innerHTML = html || `<p class="skill-empty" role="status">${empty}</p>`
@@ -264,7 +282,9 @@ class Inventory {
         reportDirty()
       })
       if (this.id === 'skills') bindSkillDetails(item, i)
-      else {
+      else if (this.id === 'plugins') {
+        if (!this.loading) click('pluginInfo'+i, () => showPlugin(item))
+      } else {
         if (!this.loading) click('mcpInfo'+i, () => showServer(item))
         bindLocation(item, serverLocations(item)[0], 'Row'+i)
       }
@@ -273,20 +293,22 @@ class Inventory {
 
   row(s, i) {
     const isSkill = this.id === 'skills'
-    const label = isSkill ? s.title : s.name
+    const label = s.title || s.name
+    const identity = this.id === 'plugins' ? s.name+'@'+s.marketplace : s.name
     const changed = this.changes.has(s.key)
     const on = this.changes.get(s.key) ?? s.enabled
     const origin = isSkill && this.groupFor(s) !== s.category ? sources[s.category] : null
-    const source = s.plugin ? `<span class="skill-plugin">${icon('plugin')}${esc(s.plugin)}</span>` :
+    const source = this.id === 'plugins' ? `<span class="skill-plugin" title="Marketplace">${icon('storefront')}${esc(s.marketplace)}</span>` :
+      s.plugin ? `<span class="skill-plugin" title="Plugin">${icon('plugin')}${esc(s.plugin)}</span>` :
       origin ? `<span class="skill-origin">Source · ${origin.name}</span>` : ''
     const summary = isSkill ? s.short : s.description
-    const transport = isSkill ? '' : transportType(s)+(s.required ? ' · Required at startup' : '')
+    const transport = this.id === 'mcps' ? transportType(s)+(s.required ? ' · Required at startup' : '') : ''
     const readOnly = !s.editable
-    const tip = readOnly ? 'Managed outside these settings' : (on ? 'Disable ' : 'Enable ')+label
+    const tip = readOnly ? 'Managed outside these settings' : (on ? 'Disable ' : 'Enable ')+(this.id === 'plugins' ? identity : label)
     return `<article class="inventory-row ${this.prefix}-row${changed ? ' edited' : ''}">
       <div class="item-content">
         <div class="skill-heading">
-          <button id="${this.prefix}Info${i}" class="plain" aria-haspopup="dialog" title="About ${esc(s.name)}"
+          <button id="${this.prefix}Info${i}" class="plain" aria-haspopup="dialog" title="About ${esc(identity)}"
             ${this.loading ? 'disabled' : ''}>${esc(label)}${icon('info')}</button>
           ${s.name === label ? '' : '<code>'+esc(s.name)+'</code>'}
           ${transport ? '<span class="mcp-transport">'+esc(transport)+'</span>' : ''}
@@ -295,11 +317,12 @@ class Inventory {
         </div>
         ${summary ? '<p>'+esc(summary)+'</p>' : ''}
         ${isSkill && s.category === 'personal' && s.path ? skillPath(s,i) : ''}
-        ${isSkill ? '' : locationLine(s, serverLocations(s)[0], 'Row'+i, true)}
+        ${this.id === 'mcps' ? locationLine(s, serverLocations(s)[0], 'Row'+i, true) : ''}
+        ${this.id === 'plugins' ? pluginSummary(s) : ''}
       </div>
       ${source ? '<div class="item-source">'+source+(s.included ? '<small>Included with Codex</small>' : '')+'</div>' : ''}
       <button id="${this.prefix}Switch${i}" class="item-switch" role="switch"
-        aria-checked="${on}" aria-label="${esc(s.name)}" title="${esc(tip)}"
+        aria-checked="${on}" aria-label="${esc(identity)}" title="${esc(tip)}"
         ${readOnly || this.loading || this.error || this.issues ? 'disabled' : ''}></button>
     </article>`
   }
@@ -371,14 +394,16 @@ class Inventory {
   }
 
   review() {
+    if (!this.items || this.hasMissingChanges()) return
     const records = this.items.filter(item => this.changes.has(item.key))
     if (!records.length || this.loading || this.error || this.issues) return
     const changes = records.map(s => ({key:s.key, enabled:this.changes.get(s.key)}))
     const lines = records.map((s,i) => (changes[i].enabled ? 'Enable ' : 'Disable ')+s.name+
-      ' · '+(s.plugin || (this.id === 'skills' ? sources[s.category].name : this.groups[this.groupFor(s)].name)))
+      ' · '+(s.marketplace || s.plugin || (this.id === 'skills' ? sources[s.category].name : this.groups[this.groupFor(s)].name)))
     const note = this.id === 'skills' ? 'Skill files and plugins stay installed.' :
+      this.id === 'plugins' ? 'Plugins stay installed. Their skills and MCP servers are available only while the plugin is enabled. Individual tool settings are preserved.' :
       'This changes server availability only. Commands, credentials and plugin settings for other tools stay intact.'
-    popup(this.id === 'skills' ? 'Update skills?' : 'Update MCP servers?',
+    popup('Update '+this.noun+'s?',
       `<p>These changes apply to Global defaults in <b>config.toml</b>. Profiles and projects can override them.</p>
        <div class="changes">${lines.map(esc).join('<br>')}</div>
        <p>${note} Restart Codex to pick up the changes.</p>
@@ -388,12 +413,46 @@ class Inventory {
 }
 
 const inventories = {
-  skills: new Inventory('skills','Skills','skill','skill'),
-  mcps: new Inventory('mcps','MCPs','mcp','MCP server')
+  skills: new Inventory('skills','Skills','skill','skill','library',sources),
+  mcps: new Inventory('mcps','MCPs','mcp','MCP server','server',mcpGroups),
+  plugins: new Inventory('plugins','Plugins','plugin','plugin','plugin',pluginGroups)
 }
 function receiveSkills(data) { inventories.skills.receive(data) }
 function receiveMcps(data) { inventories.mcps.receive(data) }
+function receivePlugins(data) { inventories.plugins.receive(data) }
 function hasSwitchChanges() { return Object.values(inventories).some(item => item.changes.size) }
+
+function refreshPluginTools() {
+  // Invalidate even in-flight reads. Re-check pending switches against the new
+  // list on next open, including when Undo restores a previously missing tool.
+  for (const list of [inventories.skills, inventories.mcps]) {
+    list.invalidate(true)
+    if (page === list.id) list.open()
+  }
+}
+
+function pluginSummary(s) {
+  const count = (items, noun) => items?.length ? items.length+' '+noun+(items.length === 1 ? '' : 's') : ''
+  const parts = [s.version && 'v'+s.version, count(s.skills,'skill'), count(s.servers,'MCP server')]
+  return parts.some(Boolean) ? '<small class="plugin-summary">'+esc(parts.filter(Boolean).join(' · '))+'</small>' : ''
+}
+
+function showPlugin(s) {
+  const section = (heading, items) => items?.length ?
+    `<div class="plugin-tools"><b>${heading}</b>${items.map(name => '<code>'+esc(name)+'</code>').join('')}</div>` : ''
+  const byline = [s.developer, s.version && 'Version '+s.version, s.enabled ? 'Enabled' : 'Disabled'].filter(Boolean).join(' · ')
+  const tools = s.skills && s.servers ? section('Skills',s.skills)+section('MCP servers',s.servers) :
+    '<small>Tool details unavailable. Refresh the list to try again.</small>'
+  const note = s.editable ? 'Disabling this plugin keeps it installed and preserves its tool settings.' :
+    'This plugin is managed outside your global settings or restricted by Codex.'
+  popup(s.title, `<div class="skill-detail plugin-detail">
+    <code>${esc(s.name)}@${esc(s.marketplace)}</code>
+    <small>${esc(byline)} in saved settings</small>
+    ${s.description ? '<p>'+esc(s.description)+'</p>' : ''}
+    ${tools}
+    <small>${note}</small>
+  </div>`, 'Done')
+}
 
 function skillPath(s,i) {
   return `<div class="skill-file">

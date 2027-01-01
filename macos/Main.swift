@@ -3,8 +3,11 @@ import CryptoKit
 import WebKit
 
 private let checkUI = CommandLine.arguments.contains("--check-ui")
-private let checkSkills = checkUI && CommandLine.arguments.contains("--check-skills")
-private let checkMCPs = checkUI && CommandLine.arguments.contains("--check-mcps")
+private let inventoryScripts = ["skills": "skill_inventory.py", "mcps": "mcp_inventory.py",
+                                "plugins": "plugin_inventory.py"]
+private let inventoryChecks = ["skills", "mcps", "plugins"].filter {
+  checkUI && CommandLine.arguments.contains("--check-" + $0)
+}
 
 private let resources = Bundle.main.resourceURL!
 private let page = resources.appendingPathComponent("web/index.html").absoluteURL
@@ -299,8 +302,8 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
       if !checkUI { UserDefaults.standard.set(value, forKey: "appearance") }
       return
     }
-    if action == "skills" || action == "mcps" {
-      if loadingInventories.insert(action).inserted { loadInventory(action, in: web) }
+    if let script = inventoryScripts[action] {
+      if loadingInventories.insert(action).inserted { loadInventory(action, script: script, in: web) }
       return
     }
     if checkUI && action != "load" { return fail("Unexpected action during the read-only check.") }
@@ -372,8 +375,8 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     }
   }
 
-  private func loadInventory(_ kind: String, in web: WKWebView) {
-    let path = backendDirectory.appendingPathComponent(kind == "skills" ? "skill_inventory.py" : "mcp_inventory.py").path
+  private func loadInventory(_ kind: String, script: String, in web: WKWebView) {
+    let path = backendDirectory.appendingPathComponent(script).path
     // A read-only inventory refresh can run independently of work in the profile editor.
     DispatchQueue.global(qos: .userInitiated).async {
       let response = backend(Data(), path: path)
@@ -416,6 +419,7 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         let script = """
           const data = JSON.parse(response);
           if (kind === 'skills') window.receiveSkills({...data, skillGroups});
+          else if (kind === 'plugins') window.receivePlugins(data);
           else window.receiveMcps({...data, customKeys});
           if (!testing) return true;
           const get = id => document.getElementById(id);
@@ -424,16 +428,29 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
           const rows = [...page.querySelectorAll('.inventory-row')];
           const items = data[kind];
           if (rows.length !== items.length || page.scrollWidth > page.clientWidth + 1) return false;
-          const prefix = kind === 'skills' ? 'skill' : 'mcp';
+          const prefix = kind.slice(0,-1);
           const skillGroup = item => skillGroups[item.key] || item.category;
           let checkedCancel = false;
           for (const [i,item] of items.entries()) {
             const control = get(prefix+'Switch'+i);
             const row = control?.closest('.inventory-row');
+            const identity = kind === 'plugins' ? item.name+'@'+item.marketplace : item.name;
             if (!row || !row.textContent.includes(item.name)
-              || control.getAttribute('aria-label') !== item.name
+              || control.getAttribute('aria-label') !== identity
               || control.getAttribute('aria-checked') !== String(item.enabled)
               || (row.querySelector('.item-source small')?.textContent === 'Included with Codex') !== item.included) return false;
+            if (kind === 'plugins') {
+              if (row.closest('section')?.dataset.group !== item.category
+                || !row.textContent.includes(item.marketplace)
+                || control.disabled !== (!item.editable || !!data.issues)) return false;
+              get(prefix+'Info'+i).click();
+              const modal = get('modal');
+              if (!modal.open || !modal.textContent.includes(item.name+'@'+item.marketplace)
+                || !(item.skills || []).concat(item.servers || []).every(name => modal.textContent.includes(name))
+                || modal.scrollWidth > modal.clientWidth + 1) return false;
+              get('go').click();
+              continue;
+            }
             const group = kind === 'skills' ? skillGroup(item) : customKeys.includes(item.key) ? 'custom' : 'installed';
             if (row.closest('section')?.dataset.group !== group) return false;
             get(prefix+'Info'+i).click();
@@ -478,6 +495,16 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
             get('cancel').click();
             get(prefix+'Discard').click();
             if (toggle().getAttribute('aria-checked') !== checked || !get(prefix+'Edits').hidden) return false;
+          }
+          if (kind === 'plugins') {
+            const select = get('pluginSource');
+            for (const state of ['enabled','disabled','all']) {
+              select.value = state;
+              select.dispatchEvent(new Event('change'));
+              const expected = items.filter(s => state === 'all' || s.enabled === (state === 'enabled'));
+              if (page.querySelectorAll('.plugin-row').length !== expected.length) return false;
+            }
+            return true;
           }
           if (kind === 'mcps') {
             const select = get('mcpSource');
@@ -529,18 +556,20 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
             }
             if kind == "skills" {
               print("WebKit displayed \(skills?.count ?? 0) skills and \(self.personalSkillFiles.count) personal file paths.")
-              if checkMCPs {
-                web.evaluateJavaScript("document.getElementById('mcpsNav').click()")
-                return
-              }
-            } else {
+            } else if kind == "mcps" {
               print("WebKit verified MCP details and source filters for \(customKeys.count) Custom and \((servers?.count ?? 0) - customKeys.count) Installed servers.")
+            } else {
+              print("WebKit verified installed plugins, details, status filters and switches.")
+            }
+            if let next = inventoryChecks.drop(while: { $0 != kind }).dropFirst().first {
+              web.evaluateJavaScript("document.getElementById('\(next)Nav').click()")
+              return
             }
             self.finishUICheck()
             return
           }
           if case .failure = result {
-            let receiver = kind == "skills" ? "receiveSkills" : "receiveMcps"
+            let receiver = "receive" + kind.capitalized
             web.evaluateJavaScript("window.\(receiver)({error:'Couldn’t display the list. Try again.'})")
           }
         }
@@ -566,7 +595,7 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
       if (!starting) return null;
       const visible = element => element && element.offsetWidth > 0 && element.offsetHeight > 0;
       const lead = document.getElementById('lead');
-      const ready = ['lead','modes','generic','genericEffort','limit','saved','new','skillsNav','mcpsNav','reload','undo'].every(id=>visible(document.getElementById(id)))
+      const ready = ['lead','modes','generic','genericEffort','limit','saved','new','skillsNav','mcpsNav','pluginsNav','reload','undo'].every(id=>visible(document.getElementById(id)))
         && !document.getElementById('settingsNav')
         && document.querySelectorAll('[data-theme]').length === 3
         && !document.querySelector('aside').textContent.includes('available via Codex')
@@ -712,12 +741,11 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         self.startupTimeout = nil
         if checkUI {
           print("WebKit rendered \(info?["profiles"] ?? 0) configurations, \(info?["models"] ?? 0) models and \(info?["roles"] ?? 0) specialists. Icon library, creation, removal, help, settings and theme checks passed.")
-          if checkSkills || checkMCPs {
-            self.startupTimeout = Timer.scheduledTimer(withTimeInterval: 35, repeats: false) { _ in
+          if let first = inventoryChecks.first {
+            self.startupTimeout = Timer.scheduledTimer(withTimeInterval: 50, repeats: false) { _ in
               self.fail("Inventory check timed out.")
             }
-            let tab = checkSkills ? "skillsNav" : "mcpsNav"
-            web.evaluateJavaScript("document.getElementById('\(tab)').click()")
+            web.evaluateJavaScript("document.getElementById('\(first)Nav').click()")
             return
           }
           self.finishUICheck()

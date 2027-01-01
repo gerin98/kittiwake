@@ -7,8 +7,8 @@
 | Directory | What you’ll find |
 | --- | --- |
 | [`macos/`](../macos/) | The native window, WebKit bridge, macOS preferences, app metadata and icon generator |
-| [`web/`](../web/) | The profile editor, specialist icons, [skill and MCP views](../web/skills.js) and styles |
-| [`backend/`](../backend/) | Profile validation, saves, Undo, [model catalogs](../backend/profile_catalog.py), [Codex CLI access](../backend/codex_client.py) and [tool switches](../backend/library_config.py) |
+| [`web/`](../web/) | The profile editor, specialist icons, [skill, MCP and plugin views](../web/skills.js) and styles |
+| [`backend/`](../backend/) | Profile validation, saves, Undo, [model catalogs](../backend/profile_catalog.py), [Codex CLI access](../backend/codex_client.py) and [tool switches](../backend/library_config.py) including [installed plugins](../backend/plugin_inventory.py) |
 | [`tests/`](../tests/) | Offline Python and JavaScript tests, plus [integration checks](../tests/integration/) for the CLI and installer |
 | [`docs/`](./) | Setup, feature guides and screenshots |
 
@@ -49,8 +49,8 @@ python3 -B -m tests.integration.smoke_profiles
 python3 -B -m tests.integration.smoke_inventory
 ```
 
-Use the native WebKit check to exercise the built app with your own settings without saving. Omit `--check-skills --check-mcps` to skip the CLI inventory checks.
+Use the native WebKit check to exercise the built app with your own settings without saving. Omit `--check-skills --check-mcps --check-plugins` to skip the CLI inventory checks.
 
 ```sh
-"Kittiwake.app/Contents/MacOS/Kittiwake" --check-ui --check-skills --check-mcps
+"Kittiwake.app/Contents/MacOS/Kittiwake" --check-ui --check-skills --check-mcps --check-plugins
 ```

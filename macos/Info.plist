@@ -6,8 +6,8 @@
 <key>CFBundleIconFile</key><string>Kittiwake.icns</string>
 <key>CFBundleIdentifier</key><string>local.kittiwake.editor</string>
 <key>CFBundleName</key><string>Kittiwake</string>
-<key>CFBundleVersion</key><string>15</string>
-<key>CFBundleShortVersionString</key><string>1.8.0</string>
+<key>CFBundleVersion</key><string>16</string>
+<key>CFBundleShortVersionString</key><string>1.9.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSHighResolutionCapable</key><true/>

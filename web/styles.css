@@ -349,7 +349,7 @@ dialog:has(.guide), dialog:has(#roleForm) { width: 548px }
 .catalog td .unavailable { color: var(--muted) }
 .catalog td .supported { color: var(--success) }
 
-/* Skills and MCP servers */
+/* Skills, MCP servers and plugins */
 .inventory { padding-top: 0; max-width: 1050px }
 .inventory header { padding-top: 23px; margin-bottom: 6px }
 .inventory header .actions { min-width: 0; max-width: 55% }
@@ -365,6 +365,7 @@ dialog:has(.guide), dialog:has(#roleForm) { width: 548px }
 .inventory .segments span { font-size: 11.5px; opacity: .85; font-variant-numeric: tabular-nums }
 .inventory input[type="search"] { max-width: 300px; height: 36px; -webkit-appearance: none }
 #mcpSource { flex: 0 0 135px; height: 36px; margin-left: auto }
+#pluginSource { flex: 0 0 112px; height: 36px; margin-left: auto }
 .skill-group h2 small { font-size: 12px; font-weight: 400; letter-spacing: normal; margin-left: auto }
 .inventory-warning { color: var(--danger); background: var(--error-bg); border-radius: 8px; padding: 9px 12px; margin-bottom: 12px }
 .skill-empty { margin: 36px 0; text-align: center; font-size: 14px }
@@ -422,6 +423,14 @@ dialog:has(.guide), dialog:has(#roleForm) { width: 548px }
 }
 .skill-plugin { gap: 5px; margin-left: auto; color: var(--purple); background: var(--tint) }
 .skill-plugin svg { width: 13px; height: 13px }
+.plugin-row .skill-plugin { max-width: 100%; overflow-wrap: anywhere }
+.plugin-row .skill-plugin svg { flex-shrink: 0 }
+.plugin-summary, .plugin-detail small { margin-top: 6px }
+.plugin-summary { font-size: 12px }
+.plugin-detail p { margin: 12px 0 }
+.plugin-tools { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 }
+.plugin-tools b { width: 100%; font-size: 13px }
+.plugin-tools code { background: var(--tray); padding: 4px 7px; border-radius: 5px; max-width: 100% }
 dialog:has(.skill-detail) { width: 550px; overflow-wrap: anywhere }
 .skill-detail { margin-top: 5px }
 .skill-detail p { color: var(--text); font-size: 14px; white-space: pre-wrap; -webkit-user-select: text }

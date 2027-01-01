@@ -1,8 +1,8 @@
-[Kittiwake](../README.md) / Skills and MCP servers
+[Kittiwake](../README.md) / Skills, MCP servers and plugins
 
-# Skills and MCP servers
+# Skills, MCP servers and plugins
 
-Use **Skills** or **MCPs** in the sidebar to find a tool and open its details. Groups organize your list on this Mac. Switches control which tools Codex enables by default.
+Use **Skills**, **MCPs** or **Plugins** in the sidebar to find a tool and open its details. Groups organize your list on this Mac. Switches control which tools Codex enables by default.
 
 ## Move a tool to another group
 
@@ -42,6 +42,20 @@ Click a server for its description, connection type, saved status and available 
 | Plugin | The server definition if the app finds a unique match in the plugin cache. The plugin manifest and your Codex settings file may also appear. |
 
 Use the folder icon to reveal a file in Finder or the copy icon to copy its path. Opening details does not launch any servers. The app hides raw command lines, environment values and authentication settings.
+
+## Manage installed plugins
+
+Open **Plugins** to browse installed plugins by marketplace or see those included with Codex. Choose **Enabled** or **Disabled** to filter by the saved state. Pending switches stay in place until you save.
+
+The storefront icon identifies the marketplace a plugin comes from. On **Skills** and **MCPs**, the plug icon identifies the plugin that provides a tool.
+
+Search by plugin name, marketplace, developer, version, description, skill or MCP server. Click a plugin to see its source and the tools it provides when Codex has a local manifest. Two marketplaces can supply plugins with the same name. Check the marketplace in the review before saving.
+
+Turning off a plugin also makes its skills and MCP servers unavailable. Kittiwake keeps their individual settings, so turning the plugin back on restores your choices. To disable only one tool, use **Skills** or **MCPs** instead.
+
+After a plugin save or undo, Kittiwake refreshes the affected lists when you open them. If a pending tool is unavailable, restore its plugin or discard that page’s draft before saving it. **Managed** plugins have no matching editable switch in your global settings or are restricted by Codex.
+
+Use Codex to install or uninstall plugins, then reload settings in Kittiwake. Kittiwake changes only activation settings.
 
 ## Turn tools on or off
 

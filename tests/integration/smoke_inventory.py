@@ -12,6 +12,7 @@ from unittest.mock import patch
 from backend.codex_client import codex_executable, public_items
 from backend.editor import request, UNDO
 from backend.mcp_inventory import read_servers
+from backend.plugin_inventory import read_plugins
 from backend.skill_inventory import read_skills
 
 
@@ -72,6 +73,11 @@ def run_tests(root, home):
     def load(kind):
         if kind == "skills":
             rows, issues = read_skills(codex_executable(), root, home=home)
+        elif kind == "plugins":
+            rows, issues = read_plugins(codex_executable(), root, home, tomllib.loads(config.read_text()), details=True)
+            orchard = next(r for r in rows if r["_pluginId"] == "orchard@garden")
+            assert orchard["skills"] == ["orchard:harvest", "orchard:sibling"]
+            assert orchard["servers"] == ["orchard_live", "orchard_off"]
         else:
             rows, issues = read_servers(codex_executable(), root, home, tomllib.loads(config.read_text()))
         assert not issues, kind
@@ -88,6 +94,7 @@ def run_tests(root, home):
     for kind, targets in (
         ("skills", {"harvest":False, "orchard:harvest":False, "skill-creator":False}),
         ("mcps", {"local_demo":False, "local_off":True, "orchard_live":False, "orchard_off":True}),
+        ("plugins", {"orchard":False}),
     ):
         before = load(kind)
         assert targets.keys() <= before.keys(), (kind, list(before))
@@ -108,9 +115,14 @@ def run_tests(root, home):
         if kind == "skills":
             assert current["orchard:sibling"]["enabled"]
             assert load("mcps")["orchard_live"]["enabled"]
-        else:
+        elif kind == "mcps":
             assert load("skills")["orchard:harvest"]["enabled"]
             assert tomllib.loads(config.read_text())["plugins"]["orchard@garden"]["enabled"] is True
+        else:
+            assert current["orchard"]["editable"] and current["orchard"]["marketplace"] == "garden"
+            assert config.read_bytes() == initial.replace(b"enabled = true", b"enabled = false", 1)
+            assert not load("skills").get("orchard:harvest", {}).get("enabled")
+            assert not load("mcps").get("orchard_live", {}).get("enabled")
         saved, journal = config.read_bytes(), (home/UNDO).read_bytes()
         for stale in (dict(plan,action="save"), dict(plan,action="save",revision=result["revision"]),
                       dict(plan,action="save",revision=result["revision"],changes=[{"key":"bogus","enabled":False}])):
@@ -130,6 +142,10 @@ def run_tests(root, home):
         inverse = [dict(change, enabled=not change["enabled"]) for change in changes]
         request(home, dict(plan, action="save", changes=inverse, revision=saved_state["revision"]))
         assert {name:s["enabled"] for name,s in load(kind).items()} == original
+        if kind == "plugins":
+            assert config.read_bytes() == initial
+            assert load("skills")["orchard:harvest"]["enabled"]
+            assert load("mcps")["orchard_live"]["enabled"]
         config.write_bytes(initial)
         (home/UNDO).unlink()
         print(kind, "preview, save, CLI rediscovery, stale edits, sibling isolation and exact Undo passed")

@@ -53,7 +53,7 @@ To uninstall, quit the app and remove `Kittiwake.app` from `~/Applications`. You
 | --- | --- |
 | Model list missing or out of date | Refresh the model picker in Codex, then choose **Try again** or **Reload settings** in Kittiwake. Models and supported modes depend on your account and Codex version. For a custom Ultra effort, [refresh its saved model list](profiles.md#refresh-an-ultra-model-list). |
 | Python unavailable | Check that a compatible `python3` or versioned interpreter is available in `~/.local/bin`, a standard Homebrew or python.org location, or the app’s `PATH`. Finder can have a different environment from Terminal. Reopen the app after making changes. |
-| Skills or MCPs unavailable | These pages require a compatible Codex CLI. The app checks standard installation locations, the Codex app bundle and absolute directories on its `PATH`. With a valid model cache, you can still edit profiles. |
+| Skills, MCPs or plugins unavailable | These pages require a compatible Codex CLI. The app checks standard installation locations, the Codex app bundle and absolute directories on its `PATH`. With a valid model cache, you can still edit profiles. |
 | Settings changed outside the app | Check your edits before reloading. **Reload settings** asks before discarding drafts across pages. The editor can also reject external role files, symlinked settings or unsupported TOML layouts to protect existing data. |
 
 ## Storage and privacy
@@ -62,7 +62,7 @@ The app reads the files below in your Codex home. It also reads `models_cache.js
 
 | Location | Contents |
 | --- | --- |
-| `config.toml` | Global settings and switches for skills and MCP servers |
+| `config.toml` | Global settings and switches for skills, MCP servers and plugins |
 | `<name>.config.toml` | A named profile |
 | `agents/` | Shared specialist definitions |
 | `profile-editor-roles/<name>/` | Profile-specific copies of specialist definitions and instructions |
@@ -73,7 +73,7 @@ The app reads the files below in your Codex home. It also reads `models_cache.js
 
 Choose **Kittiwake → Settings → Delete undo copy** and confirm to discard the last undo point. Current settings and open drafts stay intact. The next save that changes files creates another copy. If the app cannot start, you can remove `.profile-editor-undo.json` from the relevant Codex home while the app is closed. Deleting the file does not remove copies in system backups.
 
-The app runs a local Python interpreter and queries the installed Codex CLI for [skills and MCP servers](skills-and-mcps.md). It checks local plugin definitions and shows selected paths and HTTP origins. The editor does not send a prompt to a model. The CLI has its own account and network behavior. Use trusted installations of both tools.
+The app runs a local Python interpreter and queries the installed Codex CLI for [skills, MCP servers and plugins](skills-and-mcps.md). It checks local plugin definitions and shows selected paths and HTTP origins. The editor does not send a prompt to a model. The CLI has its own account and network behavior. Use trusted installations of both tools.
 
 Keep your Codex home outside the checkout. Exclude real configuration, credentials, caches, undo files and built apps from commits. Follow the [reporting guide](../SECURITY.md) before sharing a bug report.
 
