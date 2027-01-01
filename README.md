@@ -24,4 +24,8 @@ Sign in to Codex and open its model picker once. Clone this repository, then run
 
 Choose **New profile**, name it `focus` and select **Create draft**. Choose **Review profile** → **Install profile**, then run `codex -p focus`.
 
-[Setup and updates](docs/setup.md) · [Troubleshooting](docs/setup.md#troubleshooting) · [Storage and privacy](docs/setup.md#storage-and-privacy) · [Development](docs/development.md)
+[Setup and updates](docs/setup.md) · [Troubleshooting](docs/setup.md#troubleshooting) · [Storage and privacy](docs/setup.md#storage-and-privacy)
+
+## Explore the code
+
+Follow a profile save from the [web editor](web/app.js) through the [macOS WebKit bridge](macos/Main.swift) to the [Python code that updates your settings](backend/editor.py). The [development guide](docs/development.md) maps the rest of the project and explains how to run the [tests](tests/).

@@ -4,19 +4,21 @@ const {execFileSync} = require('node:child_process')
 const {tmpdir} = require('node:os')
 const {join} = require('node:path')
 const assert = require('node:assert/strict')
+const root = join(__dirname, '..')
 const home = mkdtempSync(join(tmpdir(), 'profiles-ui-'))
 process.on('exit', () => rmSync(home, {recursive:true, force:true}))
 execFileSync('python3', ['-B', '-c', [
-  'import test_modes, shutil, sys',
+  'import shutil, sys',
+  'from tests import test_modes',
   'fixture=test_modes.ModeTests()',
   'fixture.setUp()',
   'shutil.copytree(fixture.home,sys.argv[1],dirs_exist_ok=True)',
   'fixture.doCleanups()'
-].join('\n'), home])
-const call = message => JSON.parse(execFileSync('python3', ['-I','-B','editor.py'], {
+].join('\n'), home], {cwd:root})
+const call = message => JSON.parse(execFileSync('python3', ['-I','-B',join(root,'backend','editor.py')], {
   env:{...process.env, CODEX_HOME:home}, input:JSON.stringify(message)
 }))
-const ui = ['icons.js','skills.js','app.js'].map(file=>readFileSync(file,'utf8')).join('\n')
+const ui = ['icons.js','skills.js','app.js'].map(file=>readFileSync(join(root,'web',file),'utf8')).join('\n')
 const messages = [], els = {}, attr = {}
 const props = () => ({
   setAttribute(k, v) { this[k]=v },

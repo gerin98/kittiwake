@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 
-from skill_inventory import normalize_skills, inventory
+from backend.skill_inventory import normalize_skills, inventory
 
 
 HOME = "/example/test/.codex"

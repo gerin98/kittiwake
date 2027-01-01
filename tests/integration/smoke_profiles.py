@@ -8,8 +8,8 @@ import subprocess
 import tempfile
 import tomllib
 
-from codex_client import codex_executable
-from editor import request
+from backend.codex_client import codex_executable
+from backend.editor import request
 
 
 def cli(home, *args):

@@ -6,9 +6,9 @@ import tempfile
 import tomllib
 import unittest
 
-from codex_client import public_items
-from mcp_details import http_origin, local_entry, plugin_definition
-from mcp_inventory import server_records
+from backend.codex_client import public_items
+from backend.mcp_details import http_origin, local_entry, plugin_definition
+from backend.mcp_inventory import server_records
 
 
 FIELDS = {"key", "name", "transport", "category", "plugin", "included", "enabled",

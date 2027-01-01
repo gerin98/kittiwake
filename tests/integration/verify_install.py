@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
 APP = "Codex Profiles.app"
 
 
@@ -36,10 +36,13 @@ def verify(home):
     assert not codex.exists()
     assert (support/"Source.txt").read_text() == str(ROOT)
     resources = dest/"Contents/Resources"
-    assert (resources/"README.md").read_bytes() == (ROOT/"README.md").read_bytes()
-    for pattern in ("docs/*.md", "docs/images/*.png"):
-        for doc in ROOT.glob(pattern):
-            assert (resources/doc.relative_to(ROOT)).read_bytes() == doc.read_bytes()
+    # Show Source in Finder falls back to a copy of the checkout inside the bundle.
+    for pattern in ("README.md", "build", "install", "macos/*.swift", "macos/Info.plist", "macos/icon.py",
+                    "backend/*.py", "web/*.html", "web/*.js", "web/*.css", "tests/**/*.py", "tests/*.cjs",
+                    "docs/*.md", "docs/images/*.png"):
+        for source in ROOT.glob(pattern):
+            relative = source.relative_to(ROOT)
+            assert (resources/relative).read_bytes() == source.read_bytes(), relative
     assert "model picker" in run(binary, "--check-ui", ok=False).stderr
     assert not codex.exists()
     codex.mkdir()
@@ -47,6 +50,7 @@ def verify(home):
     catalog = json.dumps({"models":[dict(slug="example", visibility="list", default_reasoning_level="low",
                                        supported_reasoning_levels=[{"effort":"low"}])]})
     cache.write_text(catalog)
+    run(binary, "--check")
     run(binary, "--check-ui")
     assert list(codex.iterdir()) == [cache] and cache.read_text() == catalog
 

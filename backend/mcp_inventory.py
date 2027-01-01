@@ -8,10 +8,10 @@ import sys
 import tomllib
 
 if __name__ == "__main__":
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-from codex_client import (codex_env, codex_executable, included_plugin, public_items,
-                          record_key, with_server)
-from mcp_details import description, http_origin, locations
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from backend.codex_client import (codex_env, codex_executable, included_plugin, public_items,
+                                  record_key, with_server)
+from backend.mcp_details import description, http_origin, locations
 
 
 def plugin_owners(call, cwd):

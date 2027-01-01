@@ -4,9 +4,9 @@ from pathlib import Path
 import tomllib
 import unittest
 
-from editor import request
-from profile_catalog import catalog_path
-import test_editor as fixtures
+from backend.editor import request
+from backend.profile_catalog import catalog_path
+from tests import test_editor as fixtures
 
 
 class ModeTests(unittest.TestCase):

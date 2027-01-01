@@ -17,24 +17,36 @@ mkdir -p .build
 staging=$(mktemp -d "$root/.build/build.XXXXXXXX")
 trap 'rm -rf -- "$staging"' EXIT
 app="$staging/Codex Profiles.app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+resources="$app/Contents/Resources"
+mkdir -p "$app/Contents/MacOS" "$resources"
 (
   cd "$staging"
-  python3 -I -B "$root/icon.py"
-  iconutil -c icns Profiles.iconset -o "$app/Contents/Resources/Profiles.icns"
+  python3 -I -B "$root/macos/icon.py"
+  iconutil -c icns Profiles.iconset -o "$resources/Profiles.icns"
 )
-cp Info.plist "$app/Contents/"
-cp editor.py profile_catalog.py codex_client.py skill_inventory.py mcp_inventory.py mcp_details.py library_config.py \
-  index.html icons.js app.js skills.js styles.css icon.py \
-  README.md Main.swift Info.plist test_editor.py test_first_install.py test_modes.py test_specialists.py test_removals.py \
-  test_skills.py test_mcp_inventory.py test_mcp_locations.py test_library_config.py test_ui.cjs smoke.py smoke_inventory.py \
-  build install verify_install.py "$app/Contents/Resources/"
-mkdir -p "$app/Contents/Resources/docs/images"
-cp docs/setup.md docs/profiles.md docs/skills-and-mcps.md docs/development.md "$app/Contents/Resources/docs/"
-cp docs/images/codex-profiles.png docs/images/codex-profiles-dark.png "$app/Contents/Resources/docs/images/"
-minimum=$(plutil -extract LSMinimumSystemVersion raw Info.plist)
+cp macos/Info.plist "$app/Contents/"
+
+# Preserve checkout paths for the running app and Show Source in Finder.
+copy_sources() {
+  local folder="$1"
+  shift
+  mkdir -p "$resources/$folder"
+  (cd "$folder" && cp "$@" "$resources/$folder/")
+}
+cp README.md build install "$resources/"
+copy_sources macos Main.swift Info.plist icon.py
+copy_sources web index.html icons.js app.js skills.js styles.css
+copy_sources backend __init__.py editor.py profile_catalog.py codex_client.py skill_inventory.py \
+  mcp_inventory.py mcp_details.py library_config.py
+copy_sources tests __init__.py test_editor.py test_first_install.py test_modes.py test_specialists.py \
+  test_removals.py test_skills.py test_mcp_inventory.py test_mcp_locations.py test_library_config.py test_ui.cjs
+copy_sources tests/integration __init__.py smoke_profiles.py smoke_inventory.py verify_install.py
+copy_sources docs setup.md profiles.md skills-and-mcps.md development.md
+copy_sources docs/images codex-profiles.png codex-profiles-dark.png
+
+minimum=$(plutil -extract LSMinimumSystemVersion raw macos/Info.plist)
 swiftc -target "$(uname -m)-apple-macosx$minimum" -module-cache-path .build/swiftcache \
-  -O Main.swift -o "$app/Contents/MacOS/CodexProfiles"
+  -O macos/Main.swift -o "$app/Contents/MacOS/CodexProfiles"
 codesign --force --sign - "$app"
 codesign --verify --strict --deep "$app"
 if [[ -e "$dest" || -L "$dest" ]]; then

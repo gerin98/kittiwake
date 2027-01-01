@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from codex_client import public_items
-from mcp_inventory import plugin_owners, read_servers, server_records
+from backend.codex_client import public_items
+from backend.mcp_inventory import plugin_owners, read_servers, server_records
 
 
 OWNER = "calendar@openai-bundled"

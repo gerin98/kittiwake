@@ -6,6 +6,11 @@ private let checkUI = CommandLine.arguments.contains("--check-ui")
 private let checkSkills = checkUI && CommandLine.arguments.contains("--check-skills")
 private let checkMCPs = checkUI && CommandLine.arguments.contains("--check-mcps")
 
+private let resources = Bundle.main.resourceURL!
+private let page = resources.appendingPathComponent("web/index.html").absoluteURL
+private let backendDirectory = resources.appendingPathComponent("backend")
+private let editorPath = backendDirectory.appendingPathComponent("editor.py").path
+
 // A role path or MCP key can exist in multiple Codex homes. Keep the default preference
 // keys stable and give alternate homes separate keys without storing their paths.
 private let homeSuffix: String = {
@@ -65,9 +70,7 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
   private var startupTimeout: Timer?
   private var theme =
     Theme(rawValue: UserDefaults.standard.string(forKey: "appearance") ?? "") ?? .system
-  private let resources = Bundle.main.resourceURL!
   private let queue = DispatchQueue(label: "profiles.backend")
-  private var page: URL { resources.appendingPathComponent("index.html").absoluteURL }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     NSApp.appearance = theme.appearance
@@ -130,7 +133,7 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
       folders.append(URL(fileURLWithPath: installedFrom, isDirectory: true))
     }
     let project = folders.first { folder in
-      ["Main.swift", "editor.py", "build"].allSatisfy {
+      ["macos/Main.swift", "backend/editor.py", "web/index.html", "build"].allSatisfy {
         manager.isReadableFile(atPath: folder.appendingPathComponent($0).path)
       }
     }
@@ -163,7 +166,7 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     startupTimeout = Timer.scheduledTimer(withTimeInterval: 15, repeats: false) { [weak self] _ in
       self?.fail("The editor did not finish loading. Check that Codex is installed and try again.")
     }
-    web.loadFileURL(page, allowingReadAccessTo: resources)
+    web.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
   }
 
   private func fail(_ reason: String) {
@@ -350,9 +353,8 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
       return
     }
     pending = action
-    let path = resources.appendingPathComponent("editor.py").path
     queue.async {
-      let response = backend(input, path: path)
+      let response = backend(input, path: editorPath)
       DispatchQueue.main.async {
         // A failed WebKit view may be gone by the time its file operation finishes.
         guard let current = self.view else {
@@ -367,7 +369,7 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
   }
 
   private func loadInventory(_ kind: String, in web: WKWebView) {
-    let path = resources.appendingPathComponent(kind == "skills" ? "skill_inventory.py" : "mcp_inventory.py").path
+    let path = backendDirectory.appendingPathComponent(kind == "skills" ? "skill_inventory.py" : "mcp_inventory.py").path
     // A read-only inventory refresh can run independently of work in the profile editor.
     DispatchQueue.global(qos: .userInitiated).async {
       let response = backend(Data(), path: path)
@@ -768,12 +770,10 @@ func backend(_ input: Data, path: String) -> String {
 }
 
 if CommandLine.arguments.contains("--check") {
-  let root = Bundle.main.resourceURL!
-  let result = backend(
-    Data(#"{"action":"load"}"#.utf8), path: root.appendingPathComponent("editor.py").path)
+  let result = backend(Data(#"{"action":"load"}"#.utf8), path: editorPath)
   guard let parsed = try? JSONSerialization.jsonObject(with: Data(result.utf8)) as? [String: Any],
     let profiles = parsed["profiles"] as? [Any], let models = parsed["models"] as? [Any],
-    FileManager.default.fileExists(atPath: root.appendingPathComponent("index.html").path)
+    FileManager.default.fileExists(atPath: page.path)
   else {
     print("Could not load profiles or models.")
     exit(1)

@@ -9,10 +9,10 @@ import tempfile
 import tomllib
 from unittest.mock import patch
 
-from codex_client import codex_executable, public_items
-from editor import request, UNDO
-from mcp_inventory import read_servers
-from skill_inventory import read_skills
+from backend.codex_client import codex_executable, public_items
+from backend.editor import request, UNDO
+from backend.mcp_inventory import read_servers
+from backend.skill_inventory import read_skills
 
 
 def put(path, text):

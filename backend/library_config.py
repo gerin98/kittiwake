@@ -6,9 +6,9 @@ import re
 import subprocess
 import tomllib
 
-from codex_client import codex_executable
-from mcp_inventory import read_servers
-from skill_inventory import read_skills
+from backend.codex_client import codex_executable
+from backend.mcp_inventory import read_servers
+from backend.skill_inventory import read_skills
 
 
 def require(condition, message="Unsupported Codex settings layout. No files were changed."):

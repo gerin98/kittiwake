@@ -6,7 +6,7 @@ import tomllib
 import unittest
 from unittest.mock import patch
 
-from editor import request
+from backend.editor import request
 
 
 def model(slug, efforts, default):
@@ -141,7 +141,10 @@ class FirstInstallTests(unittest.TestCase):
                       _path=str(self.home/"skills/demo/SKILL.md"))
         message = dict(revision=self.load()["revision"], library="skills",
                        changes=[dict(key="demo", enabled=False)])
-        with patch("library_config.codex_executable"), patch("library_config.read_skills", return_value=([record], 0)):
+        with (
+            patch("backend.library_config.codex_executable"),
+            patch("backend.library_config.read_skills", return_value=([record], 0)),
+        ):
             self.assertEqual(request(self.home, dict(message, action="preview"))["files"], ["config.toml"])
             self.assertEqual(self.files(), before)
             saved = request(self.home, dict(message, action="save"))

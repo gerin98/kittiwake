@@ -10,12 +10,12 @@ import sys
 import tempfile
 import tomllib
 
-# The native application runs Python in isolated mode.
+# The app runs scripts with -I, so add the root containing the backend package.
 if __name__ == "__main__":
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-from profile_catalog import (CATALOG, DIRECTORY, catalog_path, fingerprint, read_pin, protect_shared, regular,
-                             snapshot, ultra_default)
-from library_config import library_plan
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from backend.library_config import library_plan
+from backend.profile_catalog import (CATALOG, DIRECTORY, catalog_path, fingerprint, read_pin,
+                                     protect_shared, regular, snapshot, ultra_default)
 
 IDENT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*")
 CATALOG_PATH = re.compile(rf"{DIRECTORY}/(?:global|profile-({IDENT.pattern}))\.json")

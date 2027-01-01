@@ -3,8 +3,8 @@ import json
 import tomllib
 import unittest
 
-from editor import request
-import test_editor as fixtures
+from backend.editor import request
+from tests import test_editor as fixtures
 
 
 NAME = "release_auditor"

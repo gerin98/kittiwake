@@ -2,7 +2,7 @@
 import tomllib
 import unittest
 
-from library_config import update_settings
+from backend.library_config import update_settings
 
 
 PLUGIN = "notion@openai-api-curated"

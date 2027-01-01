@@ -3,9 +3,9 @@ import json
 import tomllib
 import unittest
 
-from editor import request, UNDO
-from test_editor import ASTRA, SOL, LUNA
-import test_specialists as fixtures
+from backend.editor import request, UNDO
+from tests.test_editor import ASTRA, SOL, LUNA
+from tests import test_specialists as fixtures
 
 
 NAME = fixtures.NAME

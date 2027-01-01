@@ -6,8 +6,8 @@ import re
 import sys
 
 if __name__ == "__main__":
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-from codex_client import codex_executable, included_plugin, public_items, record_key, with_server
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from backend.codex_client import codex_executable, included_plugin, public_items, record_key, with_server
 
 
 def skill_records(entries):

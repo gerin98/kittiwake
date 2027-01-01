@@ -5,7 +5,7 @@ import tempfile
 import tomllib
 import unittest
 
-from editor import request
+from backend.editor import request
 
 
 ASTRA = "gpt-0.3-astra"
