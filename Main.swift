@@ -41,6 +41,8 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
   private var pending: String?
   private var loadingInventories = Set<String>()
   private var personalSkillFiles = Set<String>()
+  private var skillIdentities = [String: (preference: String, source: String)]()
+  private let skillGroupNames: Set<String> = ["personal", "plugins", "builtin", "other"]
   private var serverFiles = [String: Set<String>]()
   private var specialistSources = Set<String>()
   private var roleBadges: [String: [String: String]] {
@@ -55,6 +57,10 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
   private var customMcpKeys: Set<String> {
     get { Set(UserDefaults.standard.stringArray(forKey: "customMcpKeys" + homeSuffix) ?? []) }
     set { UserDefaults.standard.set(newValue.sorted(), forKey: "customMcpKeys" + homeSuffix) }
+  }
+  private var skillGroups: [String: String] {
+    get { UserDefaults.standard.dictionary(forKey: "skillGroups" + homeSuffix) as? [String: String] ?? [:] }
+    set { UserDefaults.standard.set(newValue, forKey: "skillGroups" + homeSuffix) }
   }
   private var startupTimeout: Timer?
   private var theme =
@@ -148,6 +154,7 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     pending = nil
     loadingInventories.removeAll()
     personalSkillFiles.removeAll()
+    skillIdentities.removeAll()
     serverFiles.removeAll()
     specialistSources.removeAll()
     guard FileManager.default.isReadableFile(atPath: page.path) else {
@@ -302,8 +309,18 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
       roleBadges[source] = ["icon": icon, "color": color]
       return
     }
+    if action == "skillGroup" {
+      guard !loadingInventories.contains("skills"),
+        let key = body["key"] as? String, let identity = skillIdentities[key],
+        let group = body["group"] as? String, skillGroupNames.contains(group)
+      else { return }
+      // Moving back to the original source restores automatic grouping.
+      skillGroups[identity.preference] = group == identity.source ? nil : group
+      return
+    }
     if action == "mcpGroup" {
-      guard let key = body["key"] as? String, serverFiles[key] != nil,
+      guard !loadingInventories.contains("mcps"),
+        let key = body["key"] as? String, serverFiles[key] != nil,
         let group = body["group"] as? String, group == "custom" || group == "installed"
       else { return }
       if group == "custom" { customMcpKeys.insert(key) }
@@ -374,10 +391,25 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         self.loadingInventories.remove(kind)
         if let files { self.personalSkillFiles = Set(files) }
         if let serverFiles { self.serverFiles = serverFiles }
+        var skillGroups = [String: String]()
+        if kind == "skills" {
+          self.skillIdentities.removeAll()
+          let saved = self.skillGroups
+          for skill in skills ?? [] {
+            guard let key = skill["key"] as? String, !key.isEmpty,
+              let preference = skill["groupKey"] as? String, !preference.isEmpty,
+              let source = skill["category"] as? String, self.skillGroupNames.contains(source)
+            else { continue }
+            self.skillIdentities[key] = (preference, source)
+            if let group = saved[preference], self.skillGroupNames.contains(group) {
+              skillGroups[key] = group
+            }
+          }
+        }
         let customKeys = serverFiles.map { self.customMcpKeys.intersection($0.keys).sorted() } ?? []
         let script = """
           const data = JSON.parse(response);
-          if (kind === 'skills') window.receiveSkills(data);
+          if (kind === 'skills') window.receiveSkills({...data, skillGroups});
           else window.receiveMcps({...data, customKeys});
           if (!testing) return true;
           const get = id => document.getElementById(id);
@@ -387,6 +419,8 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
           const items = data[kind];
           if (rows.length !== items.length || page.scrollWidth > page.clientWidth + 1) return false;
           const prefix = kind === 'skills' ? 'skill' : 'mcp';
+          const skillGroup = item => skillGroups[item.key] || item.category;
+          let checkedCancel = false;
           for (const [i,item] of items.entries()) {
             const control = get(prefix+'Switch'+i);
             const row = control?.closest('.inventory-row');
@@ -394,23 +428,38 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
               || control.getAttribute('aria-label') !== item.name
               || control.getAttribute('aria-checked') !== String(item.enabled)
               || (row.querySelector('.item-source small')?.textContent === 'Included with Codex') !== item.included) return false;
+            const group = kind === 'skills' ? skillGroup(item) : customKeys.includes(item.key) ? 'custom' : 'installed';
+            if (row.closest('section')?.dataset.group !== group) return false;
+            get(prefix+'Info'+i).click();
+            const dialog = get('modal');
+            if (!dialog.open || get(prefix+'Group'+group)?.getAttribute('aria-pressed') !== 'true'
+              || dialog.scrollWidth > dialog.clientWidth + 1) return false;
+            const alternative = dialog.querySelector('.group-choice button[aria-pressed="false"]:enabled');
+            if (!checkedCancel && alternative) {
+              get(prefix+'Group'+group).click();
+              const confirm = get('groupConfirm');
+              if (confirm.open) return false;
+              alternative.click();
+              if (!confirm.open || !confirm.textContent.includes(item.title || item.name)
+                || confirm.scrollWidth > confirm.clientWidth + 1) return false;
+              get('groupCancel').click();
+              if (confirm.open || !dialog.open || get(prefix+'Group'+group).getAttribute('aria-pressed') !== 'true')
+                return false;
+              checkedCancel = true;
+            }
             if (kind === 'mcps') {
               const primary = item.endpoint || item.locations[0]?.path;
-              const group = customKeys.includes(item.key) ? 'custom' : 'installed';
               if (!item.description || !row.textContent.includes(item.description)
-                || row.closest('section')?.dataset.group !== group
                 || (primary && !row.textContent.includes(primary))
                 || (item.endpoint && get('revealMcpRow'+i))) return false;
-              get('mcpInfo'+i).click();
-              const dialog = get('modal');
-              if (!dialog.open || !dialog.textContent.includes(item.description)
-                || get('mcpGroup'+group)?.getAttribute('aria-pressed') !== 'true'
-                || !dialog.textContent.includes(item.endpoint) || dialog.scrollWidth > dialog.clientWidth + 1
+              if (!dialog.textContent.includes(item.description) || !dialog.textContent.includes(item.endpoint)
                 || !item.locations.every(loc => dialog.textContent.includes(loc.path) && dialog.textContent.includes(loc.label))
                 || dialog.querySelectorAll('[id^="revealMcpDetail"]').length !== item.locations.length
                 || dialog.querySelectorAll('[id^="copyMcpDetail"]').length !== item.locations.length + Number(!!item.endpoint)) return false;
-              get('go').click();
+            } else if (!!row.querySelector('.skill-file') !== (item.category === 'personal' && !!item.path)) {
+              return false;
             }
+            get('go').click();
           }
           const first = items.findIndex(s => s.editable);
           if (first >= 0 && !data.issues) {
@@ -445,14 +494,15 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
             && personal.every(s => files.includes(s.path))
             && data.skills.every(s => rows.some(row => row.textContent.includes(s.name)));
           if (!complete) return false;
-          for (const group of ['personal','plugins','builtin']) {
-            document.getElementById('filter'+group).click();
-            const count = data.skills.filter(s => s.category === group).length;
-            if (document.querySelectorAll('.skill-row').length !== count) return false;
-            if (group !== 'personal' && document.querySelector('.skill-file')) return false;
+          for (const group of ['personal','plugins','builtin','other']) {
+            const expected = data.skills.filter(s => skillGroup(s) === group);
+            if (!expected.length && group === 'other') continue;
+            get('filter'+group).click();
+            if (page.querySelectorAll('.skill-row').length !== expected.length ||
+              expected.some(s => !get('skillSwitch'+items.indexOf(s)))) return false;
           }
           if (personal.length) {
-            document.getElementById('filterpersonal').click();
+            get('filter'+skillGroup(personal[0])).click();
             const input = document.getElementById('skillSearch');
             input.value = personal[0].path;
             input.dispatchEvent(new Event('input'));
@@ -462,7 +512,8 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
           return true;
           """
         web.callAsyncJavaScript(
-          script, arguments: ["response": response, "testing": checkUI, "kind": kind, "customKeys": customKeys],
+          script, arguments: ["response": response, "testing": checkUI, "kind": kind,
+                              "customKeys": customKeys, "skillGroups": skillGroups],
           in: nil, in: .page
         ) { result in
           guard self.view === web else { return }

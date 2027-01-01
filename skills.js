@@ -29,7 +29,7 @@ class Inventory {
     this.items = null
     this.groups = id === 'mcps' ? mcpGroups : sources
     this.source = 'all'
-    this.customKeys = new Set()
+    this.groupOverrides = new Map()
     this.group = 'all'
     this.query = ''
     this.loading = false
@@ -40,9 +40,9 @@ class Inventory {
 
   element(suffix) { return $(this.prefix+suffix) }
   filterId(key) { return (this.id === 'skills' ? 'filter' : 'mcpFilter')+key }
+  defaultGroup(item) { return this.id === 'skills' ? item.category : 'installed' }
   groupFor(item) {
-    if (this.id === 'skills') return item.category
-    return this.customKeys.has(item.key) ? 'custom' : 'installed'
+    return this.groupOverrides.get(item.key) ?? this.defaultGroup(item)
   }
   matchesSource(item) { return this.source === 'all' || this.source === item.category }
 
@@ -63,7 +63,7 @@ class Inventory {
       </header>
       <div class="inventory-toolbar">
         <div class="skill-tools">
-          <div id="${k}Filters" class="segments" role="group" aria-label="Filter by ${this.id === 'skills' ? 'source' : 'group'}"></div>
+          <div id="${k}Filters" class="segments" role="group" aria-label="Filter by group"></div>
           ${this.id === 'mcps' ? '<select id="mcpSource" aria-label="Filter MCP servers by source"></select>' : ''}
           <input id="${k}Search" type="search" aria-label="Search ${this.noun}s" placeholder="Search ${this.noun}s" spellcheck="false" autocomplete="off">
         </div>
@@ -140,7 +140,9 @@ class Inventory {
     } else {
       this.error = ''
       this.items = data[this.id]
-      if (this.id === 'mcps') this.customKeys = new Set(data.customKeys || [])
+      this.groupOverrides = this.id === 'mcps' ?
+        new Map((data.customKeys || []).map(key => [key, 'custom'])) :
+        new Map(Object.entries(data.skillGroups || {}).filter(([, group]) => Object.hasOwn(sources, group)))
       this.issues = data.issues || 0
       if (this.expected) {
         const mismatches = [...this.expected].filter(([key,value]) =>
@@ -153,7 +155,7 @@ class Inventory {
         this.source = 'all'
         this.query = ''
         this.element('Search').value = ''
-      } else if (this.group === 'other' && !this.items.some(s => s.category === 'other')) this.group = 'all'
+      }
       if (this.source !== 'all' && !this.items.some(s => this.matchesSource(s))) this.source = 'all'
     }
     if (page === this.id) this.render()
@@ -192,6 +194,8 @@ class Inventory {
       const size = visible.filter(s => this.groupFor(s) === key).length
       if (size || key !== 'other') groups.push([key,group.name,size])
     }
+    // Other is hidden when empty, including after its last skill moves out.
+    if (!groups.some(([key]) => this.group === key)) this.group = 'all'
     this.element('Filters').innerHTML = groups.map(([key, label, n]) =>
       `<button id="${this.filterId(key)}" aria-pressed="${this.group === key}">${label}<span>${n}</span></button>`).join('')
     for (const [key] of groups) {
@@ -272,7 +276,9 @@ class Inventory {
     const label = isSkill ? s.title : s.name
     const changed = this.changes.has(s.key)
     const on = this.changes.get(s.key) ?? s.enabled
-    const source = s.plugin ? `<span class="skill-plugin">${icon('plugin')}${esc(s.plugin)}</span>` : ''
+    const origin = isSkill && this.groupFor(s) !== s.category ? sources[s.category] : null
+    const source = s.plugin ? `<span class="skill-plugin">${icon('plugin')}${esc(s.plugin)}</span>` :
+      origin ? `<span class="skill-origin">Source · ${origin.name}</span>` : ''
     const summary = isSkill ? s.short : s.description
     const transport = isSkill ? '' : transportType(s)+(s.required ? ' · Required at startup' : '')
     const readOnly = !s.editable
@@ -281,7 +287,7 @@ class Inventory {
       <div class="item-content">
         <div class="skill-heading">
           <button id="${this.prefix}Info${i}" class="plain" aria-haspopup="dialog" title="About ${esc(s.name)}"
-            ${!isSkill && this.loading ? 'disabled' : ''}>${esc(label)}${icon('info')}</button>
+            ${this.loading ? 'disabled' : ''}>${esc(label)}${icon('info')}</button>
           ${s.name === label ? '' : '<code>'+esc(s.name)+'</code>'}
           ${transport ? '<span class="mcp-transport">'+esc(transport)+'</span>' : ''}
           ${on ? '' : '<span class="disabled-tag">Disabled</span>'}
@@ -300,20 +306,68 @@ class Inventory {
 
   canGroup(item) {
     // A failed plugin lookup gives a temporary “Other” identity. Never save a choice for it.
-    return this.id === 'mcps' && !this.loading && this.items?.includes(item) &&
+    return !!item.key && (this.id !== 'skills' || !!item.groupKey) &&
+      !this.loading && !this.error && this.items?.includes(item) &&
       !(this.issues && item.category === 'other')
   }
 
-  setMcpGroup(item, group) {
-    if (!this.canGroup(item) || !Object.hasOwn(mcpGroups, group) || group === this.groupFor(item)) return
-    send({action:'mcpGroup', key:item.key, group})
-    if (group === 'custom') this.customKeys.add(item.key)
-    else this.customKeys.delete(item.key)
-    this.render()
-    for (const key of Object.keys(mcpGroups)) {
-      $('mcpGroup'+key).setAttribute('aria-pressed', String(group === key))
+  groupChoice(item) {
+    const enabled = this.canGroup(item)
+    const label = this.id === 'skills' ? 'Skill' : 'MCP'
+    return `<div class="group-choice ${this.prefix}-group-choice">
+      <div><b>Group</b><small>${enabled ? 'Saved in this app only' : 'Refresh '+this.title+' to verify the source'}</small></div>
+      <div class="segments" role="group" aria-label="${label} group">
+        ${Object.entries(this.groups).map(([key, group]) =>
+          `<button id="${this.prefix}Group${key}" aria-pressed="${key === this.groupFor(item)}"
+            aria-haspopup="dialog" title="${group.hint || group.name}"
+            ${enabled ? '' : 'disabled'}>${icon(group.icon)}${group.name}</button>`).join('')}
+      </div>
+    </div>`
+  }
+
+  bindGroupChoice(item) {
+    for (const key of Object.keys(this.groups)) {
+      click(this.prefix+'Group'+key, () => this.confirmGroup(item, key))
     }
-    mcpFeedback('Moved to '+mcpGroups[group].name)
+    $('go').focus({preventScroll:true})
+  }
+
+  confirmGroup(item, group) {
+    const dialog = $('groupConfirm')
+    const from = this.groupFor(item)
+    if (dialog.open || !this.canGroup(item) || !Object.hasOwn(this.groups, group) || group === from) return
+    const before = this.groups[from], after = this.groups[group]
+    const label = item.title || item.name
+    dialog.innerHTML = `<h2 id="groupTitle">Move “${esc(label)}”?</h2>
+      <div id="groupRoute">
+        <div><small>From</small><b>${icon(before.icon)}${before.name}</b></div>
+        ${icon('back')}
+        <div><small>To</small><b>${icon(after.icon)}${after.name}</b></div>
+      </div>
+      <p id="groupNote">Only the group in Codex Profiles will change. Files, settings and pending edits stay the same.</p>
+      <div class="actions">
+        <button id="groupCancel" autofocus>Cancel</button>
+        <button id="groupMove" class="primary">Move to ${after.name}</button>
+      </div>`
+    click('groupCancel', () => dialog.close())
+    click('groupMove', () => {
+      if (!dialog.open) return
+      dialog.close()
+      if (!$('modal').open || page !== this.id || !this.element('Status')) return
+      if (!this.canGroup(item) || this.groupFor(item) !== from) {
+        this.element('Status').textContent = 'The list changed. Reopen details and try again.'
+        return
+      }
+      send({action:this.prefix+'Group', key:item.key, group})
+      if (group === this.defaultGroup(item)) this.groupOverrides.delete(item.key)
+      else this.groupOverrides.set(item.key, group)
+      this.render()
+      for (const key of Object.keys(this.groups)) {
+        $(this.prefix+'Group'+key).setAttribute('aria-pressed', String(group === key))
+      }
+      this.element('Status').textContent = 'Moved to '+after.name
+    })
+    showNestedDialog(dialog)
   }
 
   review() {
@@ -321,7 +375,7 @@ class Inventory {
     if (!records.length || this.loading || this.error || this.issues) return
     const changes = records.map(s => ({key:s.key, enabled:this.changes.get(s.key)}))
     const lines = records.map((s,i) => (changes[i].enabled ? 'Enable ' : 'Disable ')+s.name+
-      ' · '+(s.plugin || this.groups[this.groupFor(s)].name))
+      ' · '+(s.plugin || (this.id === 'skills' ? sources[s.category].name : this.groups[this.groupFor(s)].name)))
     const note = this.id === 'skills' ? 'Skill files and plugins stay installed.' :
       'This changes server availability only. Commands, credentials and plugin settings for other tools stay intact.'
     popup(this.id === 'skills' ? 'Update skills?' : 'Update MCP servers?',
@@ -350,8 +404,17 @@ function skillPath(s,i) {
 }
 
 function bindSkillDetails(s,i) {
-  click('skillInfo'+i, () => popup(s.title, `<div class="skill-detail"><code>${esc(s.name)}</code>
-    <p>${esc(s.description || s.short || 'No description provided.')}</p></div>`, 'Done'))
+  const list = inventories.skills
+  if (!list.loading) click('skillInfo'+i, () => {
+    const origin = s.plugin ? 'Plugin · '+s.plugin : sources[s.category].name
+    popup(s.title, `<div class="skill-detail"><code>${esc(s.name)}</code>
+      <p>${esc(s.description || s.short || 'No description provided.')}</p>
+      <small>Source · ${esc(origin)}</small>
+      ${list.groupChoice(s)}
+      <small id="skillStatus" role="status"></small>
+    </div>`, 'Done')
+    list.bindGroupChoice(s)
+  })
   if (s.category !== 'personal' || !s.path) return
   click('copySkill'+i, () => {
     send({action:'copy', text:s.path})
@@ -398,7 +461,6 @@ function bindLocation(s, loc, id) {
 
 function showServer(s) {
   const list = inventories.mcps
-  const canGroup = list.canGroup(s)
   const source = s.plugin ? 'Provided by the '+esc(s.plugin)+' plugin.' :
     s.category === 'personal' ? 'Configured in your Codex settings.' : 'Managed outside your personal settings.'
   const locations = serverLocations(s)
@@ -413,19 +475,11 @@ function showServer(s) {
     <small>${esc(transportType(s))} · ${s.enabled ? 'Enabled' : 'Disabled'} in saved settings</small>
     <small>${source} ${note}</small>
     ${s.required ? '<small>This server is required at startup while enabled.</small>' : ''}
-    <div class="mcp-group-choice row">
-      <div><b>Group</b><small>${canGroup ? 'Saved in this app only' : 'Refresh MCPs to verify the source'}</small></div>
-      <div class="segments" role="group" aria-label="MCP group">
-        ${Object.entries(mcpGroups).map(([key, group]) =>
-          `<button id="mcpGroup${key}" aria-pressed="${key === list.groupFor(s)}" title="${group.hint}"
-            ${canGroup ? '' : 'disabled'}>${icon(group.icon)}${group.name}</button>`).join('')}
-      </div>
-    </div>
+    ${list.groupChoice(s)}
     <div class="mcp-locations">${locations.map((loc,i) => locationLine(s, loc, 'Detail'+i)).join('')}</div>
     ${s.plugin ? '<small>Turning off this server leaves its plugin and skills installed.</small>' : ''}
     <small id="mcpStatus" role="status"></small>
   </div>`, 'Done')
-  for (const key of Object.keys(mcpGroups)) click('mcpGroup'+key, () => list.setMcpGroup(s,key))
+  list.bindGroupChoice(s)
   locations.forEach((loc,i) => bindLocation(s, loc, 'Detail'+i))
-  $('go').focus({preventScroll:true})
 }

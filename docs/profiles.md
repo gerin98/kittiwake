@@ -1,0 +1,93 @@
+[Codex Profiles](../README.md) / Profiles
+
+# Profiles and specialists
+
+A named profile lets you try a different model, reasoning mode or team of specialists while keeping your global defaults intact. Select the profile in the sidebar to see its settings and copy its launch command.
+
+[Create a profile](#create-a-profile) · [Modes](#modes-and-appearance) · [Specialists](#subagents-and-specialists) · [Undo](#reload-discard-and-undo)
+
+## Create a profile
+
+1. Start with **Global defaults** or an existing profile. Choose **New profile**, enter a unique name such as `focus` and choose **Create draft**.
+2. Choose the lead model, mode and reasoning effort. Set the defaults for subagents and the maximum number that can run at once. Adjust individual specialists as needed.
+3. Choose **Review profile**. Check the settings and affected files, then choose **Install profile**.
+4. Use the copy button beside the launch command or start the example profile in Terminal.
+
+```sh
+codex -p focus
+```
+
+New profiles copy the model and agent choices shown in the editor, including private specialist definitions. [Skill and MCP switches](skills-and-mcps.md#turn-tools-on-or-off) apply to global defaults.
+
+If the CLI warns that `--profile` requires embedded mode, the profile still loads. To explicitly run without the shared background server, use `codex --no-daemon -p focus`. See the [Codex CLI reference](https://learn.chatgpt.com/docs/developer-commands?surface=cli).
+
+## Change an existing profile
+
+**No pending changes** means the editor matches the saved settings. Edit a setting to reveal **Review changes**, then check the affected files before confirming. Unrelated settings stay in place. Start a new Codex session to use your changes.
+
+Choose **Use as default** on a saved profile to apply its model choices without a CLI flag. Review the changes to the global model, subagent defaults and shared specialists. Other profiles can inherit these changes. Profile-only specialists stay with their profile.
+
+## Modes and appearance
+
+| Mode | How reasoning works |
+| --- | --- |
+| Standard | Choose an effort supported by the lead model. |
+| Ultra | Encourages parallel delegation. **Auto** uses the model’s default Ultra effort. **Inherit** uses a matching global override. You can also choose a specific effort. |
+| Persistent | Codex manages effort while working toward the goal and checking progress. |
+
+Unavailable modes are dimmed. Open **Codex Profiles → Settings…** or press **⌘,** to see your model count, default Ultra efforts and Persistent support.
+
+**Match macOS**, **Light** and **Dark** apply immediately. The app remembers your appearance separately from Codex settings. Use **Back** or **Escape** to return to your draft.
+
+### Refresh an Ultra model list
+
+Choosing a specific Ultra effort saves a copy of the model list in `profile-editor-catalogs/` and references it from the profile. A global override can affect profiles that inherit it. The original Codex cache stays intact.
+
+When models change, refresh the model picker in Codex, then choose **Reload settings** and **Review refresh** on the affected profile. If a global copy prevents the model list from refreshing, switch its Ultra effort to **Auto** first. To remove a custom copy, select **Auto** or **Inherit**, or switch modes, then review and save.
+
+## Subagents and specialists
+
+A **subagent** works on a focused part of a task in its own thread. The lead checks the results and combines them. The concurrent limit counts helpers in addition to the lead. Each helper uses extra tokens. Request delegation in your prompt or set a rule in `AGENTS.md` or a skill.
+
+A **specialist** is a reusable role for a subagent. Its description tells Codex when to choose it. Its instructions describe the work and expected result. An explicit model or effort overrides the corresponding subagent default. Choose **Use default** to inherit it. See [OpenAI’s subagent guide](https://learn.chatgpt.com/docs/agent-configuration/subagents?surface=cli).
+
+Click ⓘ beside **Subagent defaults** or **Specialists** for examples based on your current limit and roles. Click an individual role to see its purpose and configuration. **Copy prompt** gives you a request to adapt in Codex. **Done** or **Escape** returns to your draft unchanged.
+
+### Create a specialist
+
+1. Choose **Global defaults** for a shared role or a named profile for a private one.
+2. Choose **New specialist**. To start from an existing role, click its ⓘ, expand **Configuration** to inspect its file and instructions, then choose **Use as template**.
+3. Enter a unique name, description and instructions. Set a model or reasoning effort if the role needs a fixed choice.
+4. Choose **Add to draft**. Click a row marked **New** to edit or discard it. Choose **Review changes** or **Review profile**, check the destination and confirm.
+5. Ask for the role by name in a new session. If you named it `release_auditor`, try the following request.
+
+> Use release_auditor to check the release notes against this diff. List anything missing before we ship.
+
+Shared roles live in `agents/<name>.toml` in your Codex home. Private copies live in `profile-editor-roles/<profile>/` and are registered in `<profile>.config.toml`. Templates retain supported feature and skill restrictions. The app stops if it cannot safely copy extra settings.
+
+### Choose an icon and color
+
+For a new role, choose **Icon & color** beside its name. Search 48 icons by name or purpose, pick one of 12 colors, then choose **Use icon**. The selection appears in the draft and review. It saves when the role is installed.
+
+For a saved role, open its details and choose **Change icon** → **Save icon**. Use **Reset** to select the default appearance. **Cancel** or **Escape** keeps your previous choice.
+
+Colors adapt to the theme. Profiles that share a definition file share its icon. Private copies can have their own icons. Changing a saved icon leaves Codex settings, prompts and the undo point unchanged.
+
+### Remove a specialist
+
+| Control | Effect after confirmation |
+| --- | --- |
+| Trash in Global defaults | Removes the shared role from every profile that inherits it. Private copies stay intact. |
+| Trash in a named profile | Removes a role private to that profile. |
+| Curved arrow | Removes a local override and restores the global definition. |
+| Link | Opens a shortcut to the global settings for an inherited role. Codex cannot hide a single inherited role in one profile. |
+
+**Restore** cancels a pending removal. To proceed, choose **Review changes**, check the affected profiles and files, then choose **Confirm removal**. You can discard a new, unsaved role directly. Adding and removing roles leaves `AGENTS.md` untouched, so review rules that still refer to a removed role.
+
+## Reload, discard and undo
+
+- **Discard** drops unsaved edits to the current draft.
+- **Reload settings** rereads profiles, specialist files and the model cache. It asks before discarding drafts across pages and refreshes skills and MCPs when you open them. The undo point stays intact.
+- **Undo last save** asks before restoring every file affected by the latest save. It can remove a new profile or bring back a deleted specialist. Undo stops if an affected file changed after the save.
+
+There’s one [undo point](setup.md#storage-and-privacy) across profiles, specialists, skills and MCP servers. It survives a restart. The next save replaces it, and using Undo clears it.

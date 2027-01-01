@@ -29,6 +29,9 @@ cp editor.py profile_catalog.py codex_client.py skill_inventory.py mcp_inventory
   README.md Main.swift Info.plist test_editor.py test_first_install.py test_modes.py test_specialists.py test_removals.py \
   test_skills.py test_mcp_inventory.py test_mcp_locations.py test_library_config.py test_ui.cjs smoke.py smoke_inventory.py \
   build install verify_install.py "$app/Contents/Resources/"
+mkdir -p "$app/Contents/Resources/docs/images"
+cp docs/setup.md docs/profiles.md docs/skills-and-mcps.md docs/development.md "$app/Contents/Resources/docs/"
+cp docs/images/codex-profiles.png docs/images/codex-profiles-dark.png "$app/Contents/Resources/docs/images/"
 minimum=$(plutil -extract LSMinimumSystemVersion raw Info.plist)
 swiftc -target "$(uname -m)-apple-macosx$minimum" -module-cache-path .build/swiftcache \
   -O Main.swift -o "$app/Contents/MacOS/CodexProfiles"

@@ -40,7 +40,7 @@ function elem(id) {
   els[id] = el
   return el
 }
-for (const id of ['modal','badgePicker','app','toast']) elem(id)
+for (const id of ['modal','badgePicker','groupConfirm','app','toast']) elem(id)
 const document = {
   documentElement:{dataset:{}},
   getElementById:id => els[id],
@@ -379,6 +379,9 @@ els.revealSkill0.onclick()
 assert.deepEqual(messages.at(-1),{action:'revealSkill',path})
 els.skillInfo0.onclick()
 assert.match(els.modal.text,/Full &lt;script&gt;details/)
+// This old inventory has no stable keys. Details should still be readable.
+assert.match(els.modal.text,/id="skillGroupplugins"[^>]*disabled/)
+noGroupChange('skill','plugins')
 els.go.onclick()
 els.filterplugins.onclick()
 assert.equal(els.filterplugins['aria-pressed'],'true')
@@ -394,6 +397,8 @@ els.filterpersonal.onclick()
 assert.match(els.skillResults.text,/SKILL.md/)
 search('')
 els.refreshSkills.onclick()
+assert.match(els.skillResults.text,/id="skillInfo0"[^>]*disabled/)
+assert.equal(els.skillInfo0.onclick,undefined)
 api.receiveSkills({error:'Timed out'})
 assert.match(els.skillWarning.textContent,/previous list/)
 assert.match(els.skillResults.text,/SKILL.md/)
@@ -428,7 +433,7 @@ window.keydown({key:'Escape'})
 assert.equal(els.editor.hidden,false)
 
 // Keep the draft and each list independent while switching pages, saving, and undoing.
-const listed = skills.map((s,i) => ({...s,key:'key'+i,editable:true,included:i===1}))
+const listed = skills.map((s,i) => ({...s,key:'key'+i,groupKey:'preference'+i,editable:true,included:i===1}))
 const modulePath = '/example/Test User/Demo "<Tools>"/entry.mjs'
 const pluginFile = '/example/Test User/.codex/plugins/cache/tools/1/.mcp.json'
 const settingsFile = '/example/Test User/.codex/config.toml'
@@ -442,13 +447,151 @@ const servers = [
     plugin:'tools',included:true,enabled:false,editable:true},
   {name:'<managed>',key:'locked',category:'other',transport:'stdio',enabled:false,editable:false}
 ]
+const groupNames = {personal:'Personal',plugins:'Plugins',builtin:'Built-in',other:'Other',
+                    custom:'Custom',installed:'Installed'}
+function noGroupChange(kind,to) {
+  const start = messages.length
+  const button = els[kind+'Group'+to]
+  assert(button)
+  button.onclick?.()
+  assert(!els.groupConfirm.open)
+  assert.equal(els.modal.open,true)
+  assert.equal(messages.length,start)
+}
+function regroup(kind,item,from,to,decision='move') {
+  const start = messages.length
+  const list = els[kind+'Results'].text
+  const counts = els[kind+'Filters'].text
+  const button = kind+'Group'+to
+  els[button].onclick()
+  assert.equal(els.groupConfirm.open,true)
+  assert.equal(els.modal.open,true)
+  const confirm = els.groupConfirm.text
+  const name = (item.title || item.name).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+  assert(confirm.includes(name),confirm)
+  assert(confirm.includes(groupNames[from]) && confirm.includes(groupNames[to]),confirm)
+  assert.match(confirm,/Move/)
+  assert(els.groupTitle && els.groupCancel && els.groupMove)
+  assert.equal(messages.length,start)
+  assert.equal(els[kind+'Results'].text,list)
+  assert.equal(els[kind+'Filters'].text,counts)
+  if (decision === 'cancel') els.groupCancel.onclick()
+  else if (decision === 'escape') {
+    let stopped = false, prevented = false
+    els.groupConfirm.onkeydown({key:'Escape',preventDefault(){prevented=true},stopPropagation(){stopped=true}})
+    assert(stopped && prevented)
+  } else els.groupMove.onclick()
+  assert.equal(els.groupConfirm.open,false)
+  assert.equal(els.modal.open,true)
+  if (decision !== 'move') {
+    assert.equal(messages.length,start)
+    assert.equal(els[kind+'Results'].text,list)
+    assert.equal(els[kind+'Filters'].text,counts)
+    return
+  }
+  assert.deepEqual(messages.slice(start),[{action:kind+'Group',key:item.key,group:to}])
+  assert.equal(els[button]['aria-pressed'],'true')
+  assert.equal(els[kind+'Group'+from]['aria-pressed'],'false')
+  assert.match(els[kind+'Status'].textContent,new RegExp('Moved to '+groupNames[to],'i'))
+}
+function staleMove(kind,to,receiveReplacement) {
+  const start = messages.length
+  els[kind+'Group'+to].onclick()
+  assert.equal(els.groupConfirm.open,true)
+  const commit = els.groupMove.onclick
+  receiveReplacement()
+  commit()
+  assert.equal(messages.length,start)
+  if (els.groupConfirm.open) els.groupCancel.onclick()
+  if (els.modal.open) els.go.onclick()
+}
 els.refreshSkills.onclick()
-api.receiveSkills({skills:listed})
+api.receiveSkills({skills:[{...listed[1],groupKey:''}]})
 els.skillsNav.onclick()
+els.skillInfo0.onclick()
+assert.match(els.modal.text,/id="skillGrouppersonal"[^>]*disabled/)
+noGroupChange('skill','personal')
+els.go.onclick()
+els.refreshSkills.onclick()
+api.receiveSkills({skills:structuredClone(listed)})
 assert.match(els.skillResults.text,/Included with Codex/)
 assert.equal(els.skillResults.text.match(/Included with Codex/g).length,1)
+els.filterpersonal.onclick()
+search('Test USER')
+els.skillInfo0.onclick()
+noGroupChange('skill','personal')
+regroup('skill',listed[0],'personal','plugins','cancel')
+regroup('skill',listed[0],'personal','plugins','escape')
+regroup('skill',listed[0],'personal','plugins')
+noGroupChange('skill','plugins')
+assert.equal(els.skillSearch.value,'Test USER')
+assert.doesNotMatch(els.skillResults.text,/Review &lt;A&gt;/)
+els.go.onclick()
+els.filterplugins.onclick()
+assert.match(els.skillResults.text,/Review &lt;A&gt;/)
+assert.doesNotMatch(els.skillResults.text,/notion:draft/)
+els.copySkill0.onclick()
+assert.deepEqual(messages.at(-1),{action:'copy',text:path})
+els.revealSkill0.onclick()
+assert.deepEqual(messages.at(-1),{action:'revealSkill',path})
+assert.equal(els.skillEdits.hidden,true)
+// Restore the preference by key even when Codex reorders its results.
+els.refreshSkills.onclick()
+assert.deepEqual(messages.at(-1),{action:'skills'})
+api.receiveSkills({skills:structuredClone([listed[1],listed[0],listed[2]]),skillGroups:{key0:'plugins'}})
+assert.match(els.skillResults.text,/Review &lt;A&gt;/)
+assert.match(els.skillResults.text,/id="copySkill1"/)
+els.skillInfo1.onclick()
+noGroupChange('skill','plugins')
+staleMove('skill','builtin',()=>api.receiveSkills({skills:structuredClone(listed),skillGroups:{key0:'plugins'}}))
+assert.match(els.skillResults.text,/Review &lt;A&gt;/)
+els.skillInfo0.onclick()
+regroup('skill',listed[0],'plugins','personal')
+els.go.onclick()
+search('')
+els.filterall.onclick()
+els.refreshSkills.onclick()
+api.receiveSkills({error:'Timed out'})
+assert.match(els.skillWarning.textContent,/previous list/)
+if (els.skillInfo0.onclick) {
+  els.skillInfo0.onclick()
+  noGroupChange('skill','plugins')
+  els.go.onclick()
+} else assert.match(els.skillResults.text,/id="skillInfo0"[^>]*disabled/)
+els.refreshSkills.onclick()
+api.receiveSkills({skills:structuredClone(listed),skillGroups:{}})
+assert.equal(els.skillEdits.hidden,true)
+assert.deepEqual(api.get(),draft)
 els.skillSwitch1.onclick()
 assert.equal(els.skillMark.hidden,false)
+// A plugin skill in the Personal group remains a plugin, with its staged switch intact.
+els.skillInfo1.onclick()
+regroup('skill',listed[1],'plugins','personal')
+els.go.onclick()
+els.filterpersonal.onclick()
+assert.match(els.skillResults.text,/notion:draft/)
+assert.match(els.skillResults.text,/Included with Codex/)
+assert.match(els.skillResults.text,/id="skillSwitch1"[^>]*aria-checked="false"/)
+assert.doesNotMatch(els.skillResults.text,/private\/hidden|copySkill1|revealSkill1/)
+els.skillInfo1.onclick()
+regroup('skill',listed[1],'personal','builtin')
+els.go.onclick()
+els.filterbuiltin.onclick()
+assert.match(els.skillResults.text,/notion:draft/)
+els.skillInfo1.onclick()
+regroup('skill',listed[1],'builtin','other')
+els.go.onclick()
+// No item in the original list came from Other.
+els.filterother.onclick()
+assert.match(els.skillResults.text,/notion:draft/)
+els.skillInfo1.onclick()
+regroup('skill',listed[1],'other','plugins')
+els.go.onclick()
+assert.match(els.skillFilters.text,/id="filterall" aria-pressed="true"/)
+assert(!els.filterother)
+els.filterall.onclick()
+assert.equal(els.skillMark.hidden,false)
+assert.deepEqual(api.get(),draft)
 els.reload.onclick()
 assert.match(els.modal.text,/discards unsaved edits across all pages/)
 els.cancel.onclick()
@@ -474,12 +617,9 @@ function groupCounts(custom, installed) {
   }
 }
 function moveServer(key, group, changed=true) {
-  const start = messages.length
-  const button = els['mcpGroup'+group]
-  assert(button)
-  button.onclick?.()
-  assert.equal(els.modal.open,true)
-  assert.deepEqual(messages.slice(start),changed ? [{action:'mcpGroup',key,group}] : [])
+  if (!changed) return noGroupChange('mcp',group)
+  const item = [...servers,figma].find(s=>s.key===key)
+  regroup('mcp',item,group === 'custom' ? 'installed' : 'custom',group)
 }
 api.receiveMcps({mcps:structuredClone([...servers,figma]),customKeys:['direct']})
 groupCounts(1,3)
@@ -499,6 +639,8 @@ mcpSearch('')
 els.mcpFilterinstalled.onclick()
 els.mcpInfo3.onclick()
 moveServer('opaque-4','installed',false)
+regroup('mcp',figma,'installed','custom','cancel')
+regroup('mcp',figma,'installed','custom','escape')
 moveServer('opaque-4','custom')
 moveServer('opaque-4','custom',false)
 assert.doesNotMatch(els.mcpResults.text,/figma/)
@@ -519,10 +661,17 @@ sourceFilter('other')
 assert.match(els.mcpResults.text,/&lt;managed&gt;/)
 assert.doesNotMatch(els.mcpResults.text,/calendar|local_demo|figma/)
 els.mcpInfo2.onclick()
+regroup('mcp',servers[2],'installed','custom','cancel')
 moveServer('locked','custom')
 moveServer('locked','installed')
 els.go.onclick()
 sourceFilter('all')
+els.mcpInfo3.onclick()
+staleMove('mcp','custom',()=>api.receiveMcps({mcps:structuredClone(servers),customKeys:['direct']}))
+groupCounts(1,2)
+els.mcpInfo0.onclick()
+noGroupChange('mcp','custom')
+els.go.onclick()
 els.refreshMCPs.onclick()
 assert.deepEqual(messages.at(-1),{action:'mcps'})
 assert.match(els.mcpResults.text,/id="mcpInfo0"[^>]*disabled/)
@@ -614,6 +763,10 @@ assert.match(els.mcpResults.text,/calendar/)
 assert.match(els.mcpResults.text,/id="mcpSwitch1"[^>]*aria-checked="true"/)
 els.mcpInfo1.onclick()
 assert.match(els.modal.text,/Disabled in saved settings/)
+assert.match(els.modal.text,/tools plugin/)
+els.revealMcpDetail1.onclick()
+assert.deepEqual(messages.at(-1),{action:'revealMcp',key:'plugin',path:pluginFile})
+regroup('mcp',servers[1],'installed','custom','cancel')
 moveServer('plugin','custom')
 els.go.onclick()
 els.mcpFilterall.onclick()
@@ -926,4 +1079,4 @@ assert.equal(api.get().roles[roleIndex('code_explorer')].source,'agents/code_exp
 els.reset.onclick()
 selectProfile('')
 removeAndUndo('global_release',undefined,'agents/global_release.toml',/from Global defaults.*Everyday/)
-console.log('Passed skill and MCP inventories, grouping, filtering, copy and Finder requests, specialist creation, removal, icon and color choices, agent guides, appearance, draft retention, review, save and undo in an isolated Codex home.')
+console.log('Passed skill and MCP inventories, confirmed grouping, filtering, copy and Finder requests, specialist creation, removal, icon and color choices, agent guides, appearance, draft retention, review, save and undo in an isolated Codex home.')

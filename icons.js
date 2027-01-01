@@ -224,12 +224,6 @@ function chooseBadge(name, initial, note, button, apply) {
     update()
   }
   for (const key of badgeColors) bindGrid(badgeColors,colorId,key,badgeColors.length,value => picked.color = value)
-  dialog.onkeydown = e => {
-    if (e.key !== 'Escape') return
-    e.preventDefault()
-    e.stopPropagation()
-    dialog.close()
-  }
   $('iconSearch').oninput = e => filter(e.target.value)
   $('iconSearch').onkeydown = e => {
     if (!icons.length || !['Enter','ArrowDown'].includes(e.key)) return
@@ -249,6 +243,6 @@ function chooseBadge(name, initial, note, button, apply) {
     if (!sameBadge(picked,initial)) apply(picked)
   })
   filter('')
-  dialog.showModal()
+  showNestedDialog(dialog)
   $('iconSearch').focus()
 }

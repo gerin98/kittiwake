@@ -23,11 +23,9 @@ def skill_records(entries):
         if not isinstance(path, str):
             path = ""
         scope = raw.get("scope")
-        plugin_id = str(raw.get("pluginId") or "")
-        if not plugin_id:
-            match = re.search(r"/plugins/cache/([^/]+)/([^/]+)/[^/]+/skills/", path)
-            if match:
-                plugin_id = match.group(2)+"@"+match.group(1)
+        cached = re.search(r"/plugins/cache/([^/]+)/([^/]+)/[^/]+/skills/(.+)$", path)
+        cache_id = cached[2]+"@"+cached[1] if cached else ""
+        plugin_id = str(raw.get("pluginId") or cache_id)
         plugin = plugin_id.partition("@")[0]
         if plugin:
             group = "plugins"
@@ -41,6 +39,11 @@ def skill_records(entries):
         if key in seen:
             continue
         seen.add(key)
+        # Keep the exact path for switches. For group preferences, omit just the
+        # cache version so updates and partial lists preserve each skill's identity.
+        group_key = key
+        if cached and cache_id == plugin_id:
+            group_key = record_key("skill-group", name, plugin_id, path[:cached.start()], cached[3])
         interface = raw.get("interface")
         if not isinstance(interface, dict):
             interface = {}
@@ -49,14 +52,18 @@ def skill_records(entries):
         short = str(interface.get("shortDescription") or raw.get("shortDescription") or "").strip() or description
         local = path.startswith("/") and path.endswith("/SKILL.md") and "\0" not in path
         editable = group != "other" and local and type(raw.get("enabled")) is bool
-        items.append(dict(name=name, title=title, description=description, short=short, key=key,
+        items.append(dict(name=name, title=title, description=description, short=short, key=key, groupKey=group_key,
                           category=group, plugin=plugin, path=path if group == "personal" else "",
                           enabled=raw.get("enabled") is not False, included=included_plugin(plugin_id),
                           editable=editable, _path=path, _pluginId=plugin_id))
     counts = Counter(s["_path"] for s in items)
+    groups = Counter(s["groupKey"] for s in items)
     for item in items:
         if counts[item["_path"]] > 1:
             item["editable"] = False
+        if groups[item["groupKey"]] > 1:
+            # Wait for a refresh to resolve two versions of the same plugin entry.
+            item["groupKey"] = ""
     return sorted(items, key=lambda s: (s["plugin"].casefold(), s["name"].casefold(), s["_path"]))
 
 

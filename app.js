@@ -75,6 +75,17 @@ function notify(s) {
   timer = setTimeout(() => $('toast').textContent = '', 4200)
 }
 
+// Escape dismisses only the top dialog and keeps its parent and draft intact.
+function showNestedDialog(dialog) {
+  dialog.onkeydown = event => {
+    if (event.key !== 'Escape') return
+    event.preventDefault()
+    event.stopPropagation()
+    dialog.close()
+  }
+  dialog.showModal()
+}
+
 function popup(heading, html, ok, cb) {
   const m = $('modal')
   m.innerHTML = `<h2 id="modalTitle">${esc(heading)}</h2>${html}

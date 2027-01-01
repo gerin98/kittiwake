@@ -35,6 +35,11 @@ def verify(home):
     run("./install", "--no-launch")
     assert not codex.exists()
     assert (support/"Source.txt").read_text() == str(ROOT)
+    resources = dest/"Contents/Resources"
+    assert (resources/"README.md").read_bytes() == (ROOT/"README.md").read_bytes()
+    for pattern in ("docs/*.md", "docs/images/*.png"):
+        for doc in ROOT.glob(pattern):
+            assert (resources/doc.relative_to(ROOT)).read_bytes() == doc.read_bytes()
     assert "model picker" in run(binary, "--check-ui", ok=False).stderr
     assert not codex.exists()
     codex.mkdir()

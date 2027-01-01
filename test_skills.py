@@ -27,6 +27,7 @@ class SkillInventoryTests(unittest.TestCase):
                       interface=dict(displayName="Notion Review", shortDescription="Check a draft"))
         result = normalize_skills([entry])
         self.assertRegex(result[0].pop("key"), r"^[a-f0-9]{64}$")
+        self.assertRegex(result[0].pop("groupKey"), r"^[a-f0-9]{64}$")
         self.assertEqual(result, [
             dict(name="review", title="Notion Review", description=entry["description"],
                  short="Check a draft", category="plugins", plugin="notion",
@@ -78,6 +79,32 @@ class SkillInventoryTests(unittest.TestCase):
         items = normalize_skills([skill(), skill(name="second-review"), skill()])
         self.assertCountEqual([item["name"] for item in items], ["review", "second-review"])
 
+    def test_group_preference_survives_plugin_update_but_switch_stays_file_specific(self):
+        original, = normalize_skills([skill(path=CACHED)])
+        updated, = normalize_skills([skill(path=CACHED.replace('abcd1234', 'v2'), enabled=False)])
+        other_source, = normalize_skills([skill(path=CACHED, pluginId="notion@other-store")])
+        self.assertEqual(original["groupKey"], updated["groupKey"])
+        self.assertNotEqual(original["key"], updated["key"])
+        self.assertNotEqual(original["groupKey"], other_source["groupKey"])
+
+    def test_same_named_items_keep_independent_group_preferences(self):
+        alternate = CACHED.replace('/review/', '/alternate/')
+        items = normalize_skills([skill(), skill(path=PERSONAL.replace('/review/', '/alternate/')),
+                                  skill(path=CACHED), skill(path=alternate)])
+        self.assertEqual(len({s["groupKey"] for s in items}), 4)
+        pair = normalize_skills([skill(path=CACHED), skill(path=alternate)])
+        for path in (CACHED, alternate):
+            single, = normalize_skills([skill(path=path)])
+            self.assertIn(single["groupKey"], {s["groupKey"] for s in pair})
+        updated = normalize_skills([skill(path=p.replace("abcd1234", "v2")) for p in (CACHED, alternate)])
+        self.assertEqual([s["groupKey"] for s in pair], [s["groupKey"] for s in updated])
+
+    def test_multiple_cache_versions_cannot_share_one_preference(self):
+        items = normalize_skills([skill(path=CACHED), skill(path=CACHED.replace("abcd1234", "v2"))])
+        self.assertEqual(len(items), 2)
+        self.assertTrue(all(item["groupKey"] == "" for item in items))
+        self.assertTrue(all(item["editable"] for item in items))
+
     def test_only_display_metadata_is_exposed_to_the_webview(self):
         entry = skill(instructions="private body", credentials={"token": "private key"},
                       interface={"displayName": "Review", "shortDescription": "Check a diff",
@@ -85,7 +112,7 @@ class SkillInventoryTests(unittest.TestCase):
         result = normalize_skills([entry])
         item, = result
         self.assertEqual(set(item), {"name", "title", "description", "short", "category",
-                                 "plugin", "path", "enabled", "key", "editable", "included"})
+                                 "plugin", "path", "enabled", "key", "groupKey", "editable", "included"})
         self.assertNotIn("private", json.dumps(result))
 
 
