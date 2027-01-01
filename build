@@ -25,6 +25,7 @@ mkdir -p "$app/Contents/MacOS" "$resources"
   iconutil -c icns Kittiwake.iconset -o "$resources/Kittiwake.icns"
 )
 cp macos/Info.plist "$app/Contents/"
+/bin/zsh macos/sparkle.zsh embed "$app"
 
 # Preserve checkout paths for the running app and Show Source in Finder.
 copy_sources() {
@@ -34,7 +35,7 @@ copy_sources() {
   (cd "$folder" && cp "$@" "$resources/$folder/")
 }
 cp LICENSE README.md SECURITY.md build install "$resources/"
-copy_sources macos Main.swift Info.plist icon.swift
+copy_sources macos Main.swift Updates.swift Info.plist icon.swift sparkle.zsh
 copy_sources web index.html icons.js app.js skills.js styles.css kittiwake.svg
 copy_sources backend __init__.py editor.py profile_catalog.py codex_client.py skill_inventory.py \
   mcp_inventory.py mcp_details.py plugin_inventory.py library_config.py
@@ -45,8 +46,12 @@ copy_sources docs setup.md profiles.md skills-and-mcps.md development.md
 copy_sources docs/images kittiwake.png kittiwake-dark.png
 
 minimum=$(plutil -extract LSMinimumSystemVersion raw macos/Info.plist)
+# Swift requires the top-level entry point to be named main.swift in a multi-file build.
+cp macos/Main.swift "$staging/main.swift"
 swiftc -target "$(uname -m)-apple-macosx$minimum" -module-cache-path .build/swiftcache \
-  -O macos/Main.swift -o "$app/Contents/MacOS/Kittiwake"
+  -F "$app/Contents/Frameworks" -framework Sparkle -Xlinker -rpath \
+  -Xlinker '@executable_path/../Frameworks' -O "$staging/main.swift" macos/Updates.swift \
+  -o "$app/Contents/MacOS/Kittiwake"
 codesign --force --sign - "$app"
 codesign --verify --strict --deep "$app"
 if [[ -e "$dest" || -L "$dest" ]]; then

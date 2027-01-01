@@ -32,7 +32,7 @@ cmp LICENSE "$app/Contents/Resources/LICENSE"
 [[ "$(readlink "$stage/mount/Applications")" == /Applications ]]
 [[ "$(lipo -archs "$app/Contents/MacOS/Kittiwake")" == arm64 ]]
 codesign --verify --deep --strict "$app"
-diff -qr Kittiwake.app "$app"
+diff --no-dereference -qr Kittiwake.app "$app"
 mkdir "$stage/sample"
 printf '%s\n' '{"models":[{"slug":"example","visibility":"list","supported_reasoning_levels":[{"effort":"medium"}]}]}' > "$stage/sample/models_cache.json"
 CODEX_HOME="$stage/sample" "$app/Contents/MacOS/Kittiwake" --check-ui

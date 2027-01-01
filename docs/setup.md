@@ -45,7 +45,11 @@ CODEX_HOME="$HOME/.codex-other" "/Applications/Kittiwake.app/Contents/MacOS/Kitt
 
 ## Update or uninstall
 
-**DMG updates are manual.** Quit Kittiwake, open the [latest DMG](https://github.com/gerin98/kittiwake/releases/latest) and replace your existing copy in the same folder. If you’re switching from a source installation, drag the app into `~/Applications` to avoid a second copy in `/Applications`. Eject the image and reopen the app. Saved profiles live outside the app bundle.
+**In the app**, choose **Kittiwake → Check for Updates…**. To check periodically while the app is open, turn on **Automatically Check for Updates** in the same menu. This is off by default. You choose when to install. Finish any edits before restarting. Saved profiles live outside the app bundle.
+
+Kittiwake uses [Sparkle](https://sparkle-project.org/) to verify the update feed and the downloaded DMG with Kittiwake’s public key. The app contacts GitHub for these checks. It doesn’t send your Codex settings or use your GitHub sign-in.
+
+**For private releases or older versions**, use [the latest DMG](https://github.com/gerin98/kittiwake/releases/latest). A private feed requires a browser sign-in, so the app offers to open GitHub. Quit Kittiwake and replace your existing copy in the same folder. If you installed from source, drag the app into `~/Applications` to avoid a second copy in `/Applications`. Eject the image and reopen the app.
 
 **To update from source**, quit Kittiwake and run these commands from your original checkout.
 

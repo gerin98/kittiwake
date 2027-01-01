@@ -44,9 +44,11 @@ def verify(home):
     assert info["CFBundleName"] == info["CFBundleExecutable"] == binary.name
     assert info["CFBundleIconFile"] == "Kittiwake.icns"
     assert (resources/info["CFBundleIconFile"]).read_bytes().startswith(b"icns")
+    assert (resources/"Sparkle-LICENSE.txt").is_file()
+    assert (dest/"Contents/Frameworks/Sparkle.framework/Sparkle").is_file()
     # Show Source in Finder falls back to a copy of the checkout inside the bundle.
     for pattern in ("LICENSE", "README.md", "SECURITY.md", "build", "install",
-                    "macos/*.swift", "macos/Info.plist", "backend/*.py",
+                    "macos/*.swift", "macos/*.zsh", "macos/Info.plist", "backend/*.py",
                     "web/*.html", "web/*.js", "web/*.css", "web/*.svg",
                     "tests/**/*.py", "tests/*.cjs", "docs/*.md", "docs/images/*.png"):
         for source in ROOT.glob(pattern):

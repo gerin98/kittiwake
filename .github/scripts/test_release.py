@@ -23,7 +23,7 @@ class ReleaseTests(unittest.TestCase):
                         "digest": "sha256:" + hashlib.sha256(p.read_bytes()).hexdigest()}
                        for p in (self.dmg, self.checksum)]
         self.enterContext(patch.dict(os.environ, GH_REPO="example/kittiwake",
-                                     DMG_SHA256=digest, TESTED_TREE="tested"))
+                                     DMG_SHA256=digest, APPCAST_SHA256="", TESTED_TREE="tested"))
         self.enterContext(patch.object(release, "next_info", return_value={
             "CFBundleShortVersionString": "1.2.3", "CFBundleVersion": "7"}))
         self.publish = self.enterContext(patch.object(release, "publish", return_value=("v1.2.3", "abc")))
@@ -34,6 +34,52 @@ class ReleaseTests(unittest.TestCase):
             "v1.2.3", "7", self.dmg.name, digest, "abc"))
         self.ready = dict(self.draft, assets=self.assets)
         self.live = dict(self.ready, draft=False, html_url="https://example.invalid/release")
+
+    def add_appcast(self):
+        self.appcast = self.directory / "appcast.xml"
+        data = b"<rss><channel><title>Kittiwake</title></channel></rss>"
+        self.appcast.write_bytes(data)
+        digest = hashlib.sha256(data).hexdigest()
+        os.environ["APPCAST_SHA256"] = digest
+        return dict(name=self.appcast.name, state="uploaded", digest="sha256:" + digest)
+
+    def test_upload_and_verify_appcast_with_image_and_checksum(self):
+        assets = [*self.assets, self.add_appcast()]
+        self.api.side_effect = [[], self.draft, dict(self.ready, assets=assets),
+                                dict(self.live, assets=assets)]
+        release.release(self.directory)
+        self.upload.assert_called_once_with(["gh", "release", "upload", "v1.2.3",
+                                             str(self.dmg), str(self.checksum), str(self.appcast)],
+                                            check=True)
+        self.api.assert_called_with("/1", "PATCH", draft=False, make_latest="true")
+
+    def test_missing_or_tampered_appcast_cannot_create_a_tag(self):
+        self.add_appcast()
+        self.appcast.unlink()
+        with self.assertRaises(SystemExit):
+            release.release(self.directory)
+        self.appcast.write_bytes(b"other feed")
+        with self.assertRaises(SystemExit):
+            release.release(self.directory)
+        self.publish.assert_not_called()
+        self.api.assert_not_called()
+
+    def test_unexpected_appcast_cannot_create_a_tag(self):
+        (self.directory / "appcast.xml").write_bytes(b"unverified")
+        with self.assertRaises(SystemExit):
+            release.release(self.directory)
+        self.publish.assert_not_called()
+        self.api.assert_not_called()
+
+    def test_missing_unverified_or_incomplete_appcast_stays_a_draft(self):
+        feed = self.add_appcast()
+        for extra in ([], [dict(feed, digest="wrong")], [dict(feed, state="starter")]):
+            with self.subTest(extra=extra):
+                current = dict(self.ready, assets=self.assets + extra)
+                self.api.side_effect = [[], self.draft, current]
+                with self.assertRaisesRegex(SystemExit, "appcast.xml"):
+                    release.release(self.directory)
+                self.api.assert_called_with("/1")
 
     def test_publish_only_after_uploading_both_files(self):
         self.api.side_effect = [[], self.draft, self.ready, self.live]

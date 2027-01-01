@@ -23,15 +23,23 @@ def sha256(path):
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
-def verify_files(directory, version, expected):
+def verify_files(directory, version, expected, feed_digest=""):
     dmg = directory / f"Kittiwake-{version}-arm64.dmg"
     checksum = directory / (dmg.name + ".sha256")
-    if set(directory.iterdir()) != {dmg, checksum} or any(
-            p.is_symlink() or not p.is_file() for p in (dmg, checksum)):
-        raise SystemExit("Expected only the tested DMG and its checksum.")
+    feed = directory / "appcast.xml"
+    files = {dmg, checksum}
+    if feed_digest:
+        files.add(feed)
+    if set(directory.iterdir()) != files or any(p.is_symlink() or not p.is_file() for p in files):
+        raise SystemExit("Unexpected or missing release files.")
     if sha256(dmg) != expected or checksum.read_bytes() != f"{expected}  {dmg.name}\n".encode():
         raise SystemExit("Download does not match the SHA-256 from the Mac.")
-    return {dmg: expected, checksum: sha256(checksum)}
+    verified = {dmg: expected, checksum: sha256(checksum)}
+    if feed_digest:
+        if sha256(feed) != feed_digest:
+            raise SystemExit("Update feed does not match the signed appcast.")
+        verified[feed] = feed_digest
+    return verified
 
 
 def notes(tag, build, dmg, digest, commit):
@@ -42,6 +50,8 @@ Kittiwake is an independent macOS profile manager for Codex. Build {build} requi
 1. Install [Python 3.11+](https://www.python.org/downloads/macos/) and Codex. Sign in to Codex and open its model picker once.
 2. Download **{dmg}** under **Assets**. Open the disk image and drag **Kittiwake** to **Applications**. If updating, quit Kittiwake first and replace your existing copy in the same folder.
 3. Eject the disk image and open Kittiwake.
+
+For future updates, choose **Kittiwake → Check for Updates…**. If the repository is private, open GitHub in your signed-in browser to download the DMG.
 
 This build is ad hoc signed and has not been notarized by Apple. If macOS blocks it, review [Apple’s guidance](https://support.apple.com/en-us/102445) and proceed only if you trust the download.
 
@@ -78,7 +88,7 @@ def check_assets(release, files, *, complete):
 def release(directory):
     info = next_info()
     version = info["CFBundleShortVersionString"]
-    files = verify_files(directory, version, os.environ["DMG_SHA256"])
+    files = verify_files(directory, version, os.environ["DMG_SHA256"], os.environ.get("APPCAST_SHA256"))
     result = publish(os.environ["TESTED_TREE"])
     if not result:
         return

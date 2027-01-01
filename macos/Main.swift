@@ -44,6 +44,7 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
 {
   private var window: NSWindow!
   private var windowClosed = false
+  private var updates: Updates?
   private var view: WKWebView?
   private var dirty = false
   private var pending: String?
@@ -82,6 +83,12 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     appMenu.addItem(
       withTitle: "About Kittiwake", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
       keyEquivalent: "")
+    if !checkUI {
+      updates = Updates(menu: appMenu) { [weak self] in
+        guard let self else { return false }
+        return !self.dirty && !self.writingSettings
+      }
+    }
     appMenu.addItem(.separator())
     let settings = appMenu.addItem(
       withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
@@ -240,8 +247,12 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     }
   }
 
+  private var writingSettings: Bool {
+    pending == "save" || pending == "undo" || pending == "clearUndo"
+  }
+
   private func canClose() -> Bool {
-    if pending == "save" || pending == "undo" || pending == "clearUndo" { return false }
+    if writingSettings { return false }
     guard dirty else { return true }
     let alert = NSAlert()
     alert.messageText = "Discard unsaved changes?"

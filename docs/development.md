@@ -34,13 +34,21 @@ For a push to `main`, CI tests the next patch version and build number. For exam
 
 After the tests pass, the Mac packages the tested app in a DMG, mounts it read-only, checks the signature and contents, and runs the WebKit check from the disk image. The app is ad hoc signed and has no Apple notarization.
 
-A separate job with write access verifies the download against the Mac’s SHA-256, checks that `main` still points to the original push and compares the proposed files with the tested Git tree. It pushes the version commit and its annotated tag together, then uploads the DMG and checksum to a draft [GitHub Release](https://github.com/gerin98/kittiwake/releases). It verifies both uploaded digests before publishing. A newer push supersedes an older run. Existing tags and published assets are never replaced.
+A separate Mac job verifies the DMG against the first job’s SHA-256 and signs the DMG and Sparkle feed. It checks that `main` still points to the original push and compares the proposed files with the tested Git tree. It pushes the version commit and its annotated tag together, then uploads the DMG, checksum and signed `appcast.xml` to a draft [GitHub Release](https://github.com/gerin98/kittiwake/releases). It verifies all three uploaded digests before publishing. A newer push supersedes an older run. Existing tags and published assets are never replaced.
 
 If the upload fails, choose **Re-run failed jobs** within seven days to reuse the original artifact. The job can resume its own matching draft while the tested commit is still at the tip of `main`. It stops if the draft has conflicting assets. If GitHub left an [empty upload placeholder](https://docs.github.com/en/rest/releases/assets#upload-a-release-asset) in the `starter` state, remove only that zero-byte placeholder from the matching draft before retrying.
 
 Branch rules must allow GitHub Actions to update `main` and create tags. The [built-in GitHub token](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow) keeps the bot's push from starting another run. Other branches, tag pushes and manual runs only run tests.
 
 After a successful run, use `git pull --ff-only` on a clean local `main` before starting the next change.
+
+## Update signing
+
+The [build](../build) and release job use the same [pinned Sparkle distribution](../macos/sparkle.zsh). The archive is cached in `.build` and checked against its SHA-256 on each use. The app bundles Sparkle’s license. Only the public update key goes in `macos/Info.plist`. The [signed feed](https://sparkle-project.org/documentation/publishing/) is bound to Kittiwake’s bundle identifier and uses the integer build number to order releases. The feed links to the versioned DMG. The latest feed URL works when the release assets are publicly readable.
+
+The release job needs the repository Actions secret `SPARKLE_PRIVATE_KEY`. Only the signing step receives it. A missing key or a signature that doesn’t match the app’s public key stops the job before tagging. No signing secret is needed to build or run the tests. Fork maintainers should change the feed and release URLs, bundle identifier and signing key before distributing a separate app.
+
+**Changing Macs** leaves the GitHub secret in place. Keep a separate encrypted backup of the Keychain signing key. Use [Sparkle’s export and import tools](https://sparkle-project.org/documentation/#3-seal-your-update-with-an-ed25519-signature) with `--account local.kittiwake.editor` and a secure location outside the checkout. You can run the tool with `/bin/zsh macos/sparkle.zsh generate_keys --help`. Never commit or log an export. Losing all copies of the key requires a manual reinstall to trust a replacement key for this ad hoc signed app.
 
 ## Run the tests
 
@@ -57,6 +65,7 @@ After building, test the first installation, missing settings, upgrades and back
 
 ```sh
 ./build
+python3 -B .github/scripts/test_appcast.py
 python3 -B -m tests.integration.verify_install
 ```
 

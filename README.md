@@ -33,9 +33,11 @@ Save one profile for quick fixes and another for code reviews. Choose the models
 
 Open the DMG, drag **Kittiwake** into **Applications** and eject the disk image. The app is ad hoc signed and hasn’t been notarized by Apple. See [first launch and updates](docs/setup.md#first-launch) if macOS blocks it or you already have a copy.
 
+Choose **Kittiwake → Check for Updates…** to get the next release. [Automatic checks](docs/setup.md#update-or-uninstall) are optional. For private releases, use the GitHub link in the app and sign in with your browser.
+
 ### Install from source
 
-To build it yourself, install Xcode Command Line Tools, clone this repository and run these commands from the project folder.
+To build it yourself, install Xcode Command Line Tools, clone this repository and run these commands from the project folder. The first build downloads and verifies [Sparkle](https://sparkle-project.org/), the macOS update framework.
 
 ```sh
 ./build

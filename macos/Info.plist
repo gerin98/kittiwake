@@ -20,5 +20,19 @@
 	<string>13.0</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/gerin98/kittiwake/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>Bkdw3+TUG9W739UcQKIEkVD/2mkJEu1K/hqzuIy9HkU=</string>
+	<key>SUEnableAutomaticChecks</key>
+	<false/>
+	<key>SUAllowsAutomaticUpdates</key>
+	<false/>
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
+	<key>SURequireSignedFeed</key>
+	<true/>
+	<key>SURequireFeedBundleIdentifier</key>
+	<true/>
 </dict>
 </plist>
