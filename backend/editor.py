@@ -503,7 +503,7 @@ def process_request(home, message):
         catalog = json.loads(cache.read_bytes())
     except (FileNotFoundError, ValueError) as error:
         raise EditorError("Open Codex, sign in and refresh the model picker, then try again. "
-                          "Codex Profiles needs models_cache.json in your Codex home.") from error
+                          "Kittiwake needs models_cache.json in your Codex home.") from error
     check(isinstance(catalog, dict) and isinstance(catalog.get("models"), list),
           "Unexpected model catalog. Refresh the model picker in Codex and try again.")
     backup = home/UNDO

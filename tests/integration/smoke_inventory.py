@@ -136,7 +136,7 @@ def run_tests(root, home):
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory(prefix="codex-profiles-switches-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="kittiwake-switches-") as tmp:
         root = Path(tmp).resolve()
         home = fixture(root, codex_executable())
         with patch.dict(os.environ, {"HOME":str(root), "CODEX_HOME":str(home)}):

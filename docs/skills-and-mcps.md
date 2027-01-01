@@ -1,4 +1,4 @@
-[Codex Profiles](../README.md) / Skills and MCP servers
+[Kittiwake](../README.md) / Skills and MCP servers
 
 # Skills and MCP servers
 
@@ -12,7 +12,7 @@ Use **Skills** or **MCPs** in the sidebar to find a tool and open its details. G
 
 Selecting the current group or using the list filters leaves the item in place. If a moved item disappears from your current filter, choose **All** or its destination group to find it.
 
-Codex Profiles remembers confirmed moves in macOS preferences for the current Codex home. The source stays the same, so personal paths and plugin badges follow the item. Moving a tool leaves its files, switches, drafts and undo history untouched. Move a skill back to its original group to restore automatic grouping.
+Kittiwake remembers confirmed moves in macOS preferences for the current Codex home. The source stays the same, so personal paths and plugin badges follow the item. Moving a tool leaves its files, switches, drafts and undo history untouched. Move a skill back to its original group to restore automatic grouping.
 
 ## Find a skill
 

@@ -1,4 +1,4 @@
-[Codex Profiles](../README.md) / Development
+[Kittiwake](../README.md) / Development
 
 # Development
 
@@ -20,9 +20,11 @@
 
 ## Find the source
 
-Choose **Codex Profiles → Show Source in Finder** to open the checkout recorded by the [installer](../install). Reinstall from the new directory if you move the checkout. The app’s Resources folder contains a fallback copy of the source.
+Choose **Kittiwake → Show Source in Finder** to open the checkout recorded by the [installer](../install). Reinstall from the new directory if you move the checkout. The app’s Resources folder contains a fallback copy of the source.
 
 Run [`./build`](../build) from the checkout. When you add a source file, include it in the build script’s explicit file list so the bundled copy stays complete. See [setup](setup.md#before-you-start) for requirements and [storage and privacy](setup.md#storage-and-privacy) before sharing logs, screenshots or changes.
+
+The sidebar and app icon share [one SVG](../web/kittiwake.svg). The [icon generator](../macos/icon.swift) renders the macOS sizes at build time.
 
 ## Run the tests
 
@@ -50,5 +52,5 @@ python3 -B -m tests.integration.smoke_inventory
 Use the native WebKit check to exercise the built app with your own settings without saving. Omit `--check-skills --check-mcps` to skip the CLI inventory checks.
 
 ```sh
-"Codex Profiles.app/Contents/MacOS/CodexProfiles" --check-ui --check-skills --check-mcps
+"Kittiwake.app/Contents/MacOS/Kittiwake" --check-ui --check-skills --check-mcps
 ```

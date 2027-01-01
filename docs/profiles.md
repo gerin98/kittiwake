@@ -1,4 +1,4 @@
-[Codex Profiles](../README.md) / Profiles
+[Kittiwake](../README.md) / Profiles
 
 # Profiles and specialists
 
@@ -35,7 +35,7 @@ Choose **Use as default** on a saved profile to apply its model choices without 
 | Ultra | Encourages parallel delegation. **Auto** uses the model’s default Ultra effort. **Inherit** uses a matching global override. You can also choose a specific effort. |
 | Persistent | Codex manages effort while working toward the goal and checking progress. |
 
-Unavailable modes are dimmed. Open **Codex Profiles → Settings…** or press **⌘,** to see your model count, default Ultra efforts and Persistent support.
+Unavailable modes are dimmed. Open **Kittiwake → Settings…** or press **⌘,** to see your model count, default Ultra efforts and Persistent support.
 
 **Match macOS**, **Light** and **Dark** apply immediately. The app remembers your appearance separately from Codex settings. Use **Back** or **Escape** to return to your draft.
 
@@ -90,4 +90,4 @@ Colors adapt to the theme. Profiles that share a definition file share its icon.
 - **Reload settings** rereads profiles, specialist files and the model cache. It asks before discarding drafts across pages and refreshes skills and MCPs when you open them. The undo point stays intact.
 - **Undo last save** asks before restoring every file affected by the latest save. It can remove a new profile or bring back a deleted specialist. Undo stops if an affected file changed after the save.
 
-There’s one [undo point](setup.md#storage-and-privacy) across profiles, specialists, skills and MCP servers. It survives a restart. The next save replaces it, and using Undo clears it. To discard the copy without restoring old settings, choose **Codex Profiles → Settings → Delete undo copy** and confirm.
+There’s one [undo point](setup.md#storage-and-privacy) across profiles, specialists, skills and MCP servers. It survives a restart. The next save replaces it, and using Undo clears it. To discard the copy without restoring old settings, choose **Kittiwake → Settings → Delete undo copy** and confirm.

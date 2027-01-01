@@ -2,12 +2,12 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 root="$PWD"
-dest="$root/Codex Profiles.app"
+dest="$root/Kittiwake.app"
 previous=""
 if [[ -e "$dest" || -L "$dest" ]]; then
   previous=$(stat -f '%d:%i:%m:%c' "$dest")
-  if [[ -L "$dest" || "$(plutil -extract CFBundleIdentifier raw "$dest/Contents/Info.plist")" != "local.codexprofiles.editor" ]]; then
-    echo "Move the unexpected Codex Profiles.app out of this folder before building." >&2
+  if [[ -L "$dest" || "$(plutil -extract CFBundleIdentifier raw "$dest/Contents/Info.plist")" != "local.kittiwake.editor" ]]; then
+    echo "Move the unexpected Kittiwake.app out of this folder before building." >&2
     exit 1
   fi
 fi
@@ -16,13 +16,13 @@ fi
 mkdir -p .build
 staging=$(mktemp -d "$root/.build/build.XXXXXXXX")
 trap 'rm -rf -- "$staging"' EXIT
-app="$staging/Codex Profiles.app"
+app="$staging/Kittiwake.app"
 resources="$app/Contents/Resources"
 mkdir -p "$app/Contents/MacOS" "$resources"
 (
   cd "$staging"
-  python3 -I -B "$root/macos/icon.py"
-  iconutil -c icns Profiles.iconset -o "$resources/Profiles.icns"
+  swift -module-cache-path "$root/.build/swiftcache" "$root/macos/icon.swift" "$root/web/kittiwake.svg"
+  iconutil -c icns Kittiwake.iconset -o "$resources/Kittiwake.icns"
 )
 cp macos/Info.plist "$app/Contents/"
 
@@ -34,24 +34,24 @@ copy_sources() {
   (cd "$folder" && cp "$@" "$resources/$folder/")
 }
 cp LICENSE README.md SECURITY.md build install "$resources/"
-copy_sources macos Main.swift Info.plist icon.py
-copy_sources web index.html icons.js app.js skills.js styles.css
+copy_sources macos Main.swift Info.plist icon.swift
+copy_sources web index.html icons.js app.js skills.js styles.css kittiwake.svg
 copy_sources backend __init__.py editor.py profile_catalog.py codex_client.py skill_inventory.py \
   mcp_inventory.py mcp_details.py library_config.py
 copy_sources tests __init__.py test_editor.py test_first_install.py test_modes.py test_specialists.py \
   test_removals.py test_skills.py test_mcp_inventory.py test_mcp_locations.py test_library_config.py test_ui.cjs
 copy_sources tests/integration __init__.py smoke_profiles.py smoke_inventory.py verify_install.py
 copy_sources docs setup.md profiles.md skills-and-mcps.md development.md
-copy_sources docs/images codex-profiles.png codex-profiles-dark.png
+copy_sources docs/images kittiwake.png kittiwake-dark.png
 
 minimum=$(plutil -extract LSMinimumSystemVersion raw macos/Info.plist)
 swiftc -target "$(uname -m)-apple-macosx$minimum" -module-cache-path .build/swiftcache \
-  -O macos/Main.swift -o "$app/Contents/MacOS/CodexProfiles"
+  -O macos/Main.swift -o "$app/Contents/MacOS/Kittiwake"
 codesign --force --sign - "$app"
 codesign --verify --strict --deep "$app"
 if [[ -e "$dest" || -L "$dest" ]]; then
   if [[ -z "$previous" || -L "$dest" || "$(stat -f '%d:%i:%m:%c' "$dest")" != "$previous" ||
-        "$(plutil -extract CFBundleIdentifier raw "$dest/Contents/Info.plist")" != "local.codexprofiles.editor" ]]; then
+        "$(plutil -extract CFBundleIdentifier raw "$dest/Contents/Info.plist")" != "local.kittiwake.editor" ]]; then
     echo "The destination changed during the build. Nothing was replaced." >&2
     exit 1
   fi

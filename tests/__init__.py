@@ -1,1 +1,1 @@
-"""Offline tests for Codex Profiles."""
+"""Offline tests for Kittiwake."""

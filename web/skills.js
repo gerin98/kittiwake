@@ -344,7 +344,7 @@ class Inventory {
         ${icon('back')}
         <div><small>To</small><b>${icon(after.icon)}${after.name}</b></div>
       </div>
-      <p id="groupNote">Only the group in Codex Profiles will change. Files, settings and pending edits stay the same.</p>
+      <p id="groupNote">Only the group in Kittiwake will change. Files, settings and pending edits stay the same.</p>
       <div class="actions">
         <button id="groupCancel" autofocus>Cancel</button>
         <button id="groupMove" class="primary">Move to ${after.name}</button>

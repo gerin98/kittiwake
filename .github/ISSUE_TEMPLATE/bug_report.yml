@@ -6,7 +6,7 @@ body:
       value: |
         **Treat this report as public.** Never attach settings, auth or undo files, logs, credentials, private instructions, or identifying screenshots.
 
-        If this may be a security issue, follow the [private reporting instructions](https://github.com/gerin98/codex-profiles/security/policy) instead.
+        If this may be a security issue, follow the [private reporting instructions](https://github.com/gerin98/kittiwake/security/policy) instead.
   - type: input
     id: versions
     attributes:

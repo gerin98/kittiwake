@@ -2,12 +2,13 @@
 import json
 import os
 from pathlib import Path
+import plistlib
 import subprocess
 import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-APP = "Codex Profiles.app"
+APP = "Kittiwake.app"
 
 
 def bundle_files(folder):
@@ -16,9 +17,9 @@ def bundle_files(folder):
 
 def verify(home):
     dest = home/"Applications"/APP
-    support = home/"Library/Application Support/Codex Profiles"
+    support = home/"Library/Application Support/Kittiwake"
     codex = home/".codex"
-    binary = dest/"Contents/MacOS/CodexProfiles"
+    binary = dest/"Contents/MacOS/Kittiwake"
     python = home/".local/bin"
     python.mkdir(parents=True)
     # Simulate a Finder launch with an unusable python3 and a versioned alternative.
@@ -36,11 +37,16 @@ def verify(home):
     assert not codex.exists()
     assert (support/"Source.txt").read_text() == str(ROOT)
     resources = dest/"Contents/Resources"
+    info = plistlib.loads((dest/"Contents/Info.plist").read_bytes())
+    assert info["CFBundleIdentifier"] == "local.kittiwake.editor"
+    assert info["CFBundleName"] == info["CFBundleExecutable"] == binary.name
+    assert info["CFBundleIconFile"] == "Kittiwake.icns"
+    assert (resources/info["CFBundleIconFile"]).read_bytes().startswith(b"icns")
     # Show Source in Finder falls back to a copy of the checkout inside the bundle.
     for pattern in ("LICENSE", "README.md", "SECURITY.md", "build", "install",
-                    "macos/*.swift", "macos/Info.plist", "macos/icon.py",
-                    "backend/*.py", "web/*.html", "web/*.js", "web/*.css", "tests/**/*.py", "tests/*.cjs",
-                    "docs/*.md", "docs/images/*.png"):
+                    "macos/*.swift", "macos/Info.plist", "backend/*.py",
+                    "web/*.html", "web/*.js", "web/*.css", "web/*.svg",
+                    "tests/**/*.py", "tests/*.cjs", "docs/*.md", "docs/images/*.png"):
         for source in ROOT.glob(pattern):
             relative = source.relative_to(ROOT)
             assert (resources/relative).read_bytes() == source.read_bytes(), relative
@@ -65,24 +71,59 @@ def verify(home):
     before = bundle_files(dest)
     run("./install", "--no-launch", ok=False)
     assert before == bundle_files(dest)
+    # A valid signature alone doesn't identify the bundle being installed.
+    source = home/"source"
+    source.mkdir()
+    run("ditto", ROOT/"install", source/"install")
+    run("ditto", ROOT/APP, source/APP)
+    run("plutil", "-replace", "CFBundleIdentifier", "-string", "local.other.app",
+        source/APP/"Contents/Info.plist")
+    run("codesign", "--force", "--sign", "-", source/APP)
+    result = run(source/"install", "--replace", "--no-launch", ok=False)
+    assert "Unexpected app identifier" in result.stderr
+    assert bundle_files(dest) == before and not (support/"Backups").exists()
+
     # Simulate someone changing the destination while the installer is staging.
     tool = home/"ditto"
     tool.write_text('#!/bin/zsh\nset -e\n/usr/bin/ditto "$@"\n'
-                    'mv "$HOME/Applications/Codex Profiles.app" "$HOME/old"\n'
-                    'mkdir "$HOME/Applications/Codex Profiles.app"\n')
+                    f'mv "$HOME/Applications/{APP}" "$HOME/old"\n'
+                    f'mkdir "$HOME/Applications/{APP}"\n')
     tool.chmod(0o700)
     run("./install", "--replace", "--no-launch", ok=False, path=str(home)+":"+env["PATH"])
     assert (home/"old").is_dir() and not bundle_files(dest)
-    dest.rmdir()
+    tool.unlink()
+
+    # Even --replace must leave a different app at the destination untouched.
+    (dest/"Contents").mkdir()
+    (dest/"Contents/Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "local.other.app"}))
+    unrelated = bundle_files(dest)
+    run("./install", "--replace", "--no-launch", ok=False)
+    assert bundle_files(dest) == unrelated
+    other = dest.with_name("Other.app")
+    dest.rename(other)
     (home/"old").rename(dest)
 
+    # Fail only the new app's move into place, allowing the rollback to succeed.
+    move = home/"mv"
+    move.write_text('#!/bin/zsh\n'
+                    'if [[ "$1" == -n && "$2" == */Kittiwake.app ]]; then\n'
+                    '  touch "$HOME/move-failed"\n'
+                    '  exit 1\n'
+                    'fi\n'
+                    'exec /bin/mv "$@"\n')
+    move.chmod(0o700)
+    run("./install", "--replace", "--no-launch", ok=False, path=str(home)+":"+env["PATH"])
+    assert (home/"move-failed").exists() and bundle_files(dest) == before
+
     run("./install", "--replace", "--no-launch")
-    backup, = (support/"Backups").glob("previous.*/Codex Profiles.bundle")
-    assert before == bundle_files(backup)
+    backup, = (support/"Backups").glob("previous.*/Kittiwake.bundle")
+    assert bundle_files(backup) == before
+    assert bundle_files(other) == unrelated
     run("/usr/bin/codesign", "--verify", "--deep", "--strict", dest)
     run(binary, "--check-ui")
     assert list(codex.iterdir()) == [cache] and cache.read_text() == catalog
-    print("Passed first install, missing catalog guidance, one-model startup, destination guards, upgrade and backup.")
+    print("Passed first install, missing catalog guidance, one-model startup, source and destination guards, "
+          "rollback, upgrade and backup.")
 
 
 if __name__ == "__main__":

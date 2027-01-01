@@ -1,10 +1,19 @@
-# Codex Profiles
+<p align="center">
+  <img src="web/kittiwake.svg" width="96" height="96" alt="">
+</p>
 
-A macOS editor for your local Codex settings. Save a profile for quick fixes, another for code reviews, and launch either with one command.
+<h1 align="center">Kittiwake</h1>
+
+<p align="center">
+  <strong>The right agents, tools and settings for every task.</strong><br>
+  An independent macOS profile manager for Codex.
+</p>
+
+Save one profile for quick fixes and another for code reviews. Choose the models and specialists for each, then launch either with a single command.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/codex-profiles-dark.png">
-  <img src="docs/images/codex-profiles.png" alt="The sample Focus profile in Ultra mode, with lead agent settings, subagent defaults and four specialists.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/kittiwake-dark.png">
+  <img src="docs/images/kittiwake.png" alt="The sample Focus profile in Ultra mode, with lead agent settings, subagent defaults and four specialists.">
 </picture>
 
 - [**Profiles**](docs/profiles.md) — Choose models and reasoning effort, preview file changes and undo your last save.
@@ -34,4 +43,6 @@ Follow a profile save from the [web editor](web/app.js) through the [macOS WebKi
 
 ## License
 
-Codex Profiles is source-available under the [MIT + No Capture License (MITNC-1.1)](LICENSE). Section 2 restricts use by certain AI providers and related parties based on their research and access policies.
+Kittiwake is source-available under the [MIT + No Capture License (MITNC-1.1)](LICENSE). Section 2 restricts use by certain AI providers and related parties based on their research and access policies.
+
+Kittiwake is an independent project and is not affiliated with or endorsed by OpenAI.

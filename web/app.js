@@ -319,7 +319,7 @@ function sidebar(fresh) {
     </button>`
   }).join('')
   return `<aside>
-    <div class="brand"><div class="mark">${icon('stack')}</div>Codex Profiles</div>
+    <div class="brand"><img class="mark" src="kittiwake.svg" alt="" draggable="false">Kittiwake</div>
     <div class="caption">Configuration</div>
     <nav aria-label="Profiles">${nav}</nav>
     <button class="create" id="new">${icon('add')}New profile</button>
@@ -752,7 +752,7 @@ function settingsPage() {
     </header>
     <section>
       <h2>${icon('display')}Appearance</h2>
-      <p>Applies immediately to Codex Profiles. Match macOS follows your system’s light and dark settings.</p>
+      <p>Applies immediately to Kittiwake. Match macOS follows your system’s light and dark settings.</p>
       <div class="themes" role="group" aria-label="Appearance">${Object.entries(themes).map(appearanceOption).join('')}</div>
     </section>
     <section>
@@ -889,7 +889,7 @@ function draw(scrollToTop = false) {
   click('apply', () => preview(true))
   click('undo', () => popup('Undo last save?',
     lastLibrarySave ? '<p>Restore the previous '+inventories[lastLibrarySave].noun+' settings. This discards pending changes on that page. Other drafts stay open.</p>' :
-      '<p>This restores the files changed by the most recent save in Codex Profiles. It removes files created by that save and brings back files it deleted.</p>'+
+      '<p>This restores the files changed by the most recent save in Kittiwake. It removes files created by that save and brings back files it deleted.</p>'+
       (dirty() || hasSwitchChanges() ? '<p>Unsaved edits across all pages will be discarded.</p>' : ''),
     'Undo save', () => { target = base.name; request('undo') }))
   bindLimit()

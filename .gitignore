@@ -1,8 +1,8 @@
 .build/
 *.app/
 *.bundle/
-Profiles.iconset/
-Profiles.icns
+Kittiwake.iconset/
+Kittiwake.icns
 __pycache__/
 *.py[cod]
 .venv/

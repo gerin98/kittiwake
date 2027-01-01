@@ -86,6 +86,7 @@ els.closeGuide.onclick()
 assert.equal(els.modal.open,false)
 api.receive(data)
 assert.equal(current(),'dark')
+assert.match(els.app.text,/class="brand".*src="kittiwake\.svg".*>Kittiwake</)
 assert.match(els.app.text,/No pending changes/)
 assert.match(els.app.text,/>Review changes<\/button>/)
 const sidebar = els.app.text.match(/<aside>([\s\S]*?)<\/aside>/)[1]

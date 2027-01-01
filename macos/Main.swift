@@ -76,6 +76,10 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     NSApp.appearance = theme.appearance
     let menu = NSMenu()
     let appMenu = NSMenu()
+    appMenu.addItem(
+      withTitle: "About Kittiwake", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
+      keyEquivalent: "")
+    appMenu.addItem(.separator())
     let settings = appMenu.addItem(
       withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
     settings.target = self
@@ -85,7 +89,7 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     source.target = self
     appMenu.addItem(.separator())
     appMenu.addItem(
-      withTitle: "Quit Codex Profiles", action: #selector(NSApplication.terminate(_:)),
+      withTitle: "Quit Kittiwake", action: #selector(NSApplication.terminate(_:)),
       keyEquivalent: "q")
     let appItem = NSMenuItem()
     menu.addItem(appItem)
@@ -107,7 +111,7 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     )
     // Swift owns this window through shutdown. AppKit must not also release it on close.
     window.isReleasedWhenClosed = false
-    window.title = "Codex Profiles"
+    window.title = "Kittiwake"
     window.minSize = NSSize(width: 900, height: 600)
     window.delegate = self
     window.center()
@@ -128,7 +132,7 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     var folders = [Bundle.main.bundleURL.deletingLastPathComponent()]
     if let support = manager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first,
       let installedFrom = try? String(
-        contentsOf: support.appendingPathComponent("Codex Profiles/Source.txt"), encoding: .utf8),
+        contentsOf: support.appendingPathComponent("Kittiwake/Source.txt"), encoding: .utf8),
       installedFrom.hasPrefix("/") {
       folders.append(URL(fileURLWithPath: installedFrom, isDirectory: true))
     }
@@ -180,7 +184,7 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     view?.configuration.userContentController.removeScriptMessageHandler(forName: "profiles")
     view = nil
     let container = NSView()
-    let heading = NSTextField(labelWithString: "Couldn’t load Codex Profiles")
+    let heading = NSTextField(labelWithString: "Couldn’t load Kittiwake")
     heading.font = .systemFont(ofSize: 20, weight: .semibold)
     let detail = NSTextField(wrappingLabelWithString: reason)
     detail.alignment = .center
@@ -572,6 +576,10 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         && document.querySelectorAll('nav [data-index]').length === data.profiles.length
         && document.querySelectorAll('.specialists .role').length === data.profiles[0].roles.length;
       if (ready && testing) {
+        const mark = document.querySelector('.brand img');
+        if (!mark) return {error:"Missing Kittiwake icon."};
+        try { await mark.decode(); }
+        catch { return {error:"Could not load the Kittiwake icon."}; }
         const get = id => document.getElementById(id);
         const chosenTheme = () => document.querySelector('[data-theme][aria-pressed="true"]')?.dataset.theme;
         const selected = window.initialTheme;
@@ -753,7 +761,7 @@ private let pythonURL: URL? = {
 
 func backend(_ input: Data, path: String) -> String {
   guard let pythonURL else {
-    return #"{"error":"Install Python 3.11 or later, then reopen Codex Profiles. The app checks ~/.local/bin, Homebrew, python.org and PATH."}"#
+    return #"{"error":"Install Python 3.11 or later, then reopen Kittiwake. The app checks ~/.local/bin, Homebrew, python.org and PATH."}"#
   }
   let task = Process()
   task.executableURL = pythonURL

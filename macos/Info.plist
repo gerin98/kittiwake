@@ -2,10 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-<key>CFBundleExecutable</key><string>CodexProfiles</string>
-<key>CFBundleIconFile</key><string>Profiles.icns</string>
-<key>CFBundleIdentifier</key><string>local.codexprofiles.editor</string>
-<key>CFBundleName</key><string>Codex Profiles</string>
+<key>CFBundleExecutable</key><string>Kittiwake</string>
+<key>CFBundleIconFile</key><string>Kittiwake.icns</string>
+<key>CFBundleIdentifier</key><string>local.kittiwake.editor</string>
+<key>CFBundleName</key><string>Kittiwake</string>
 <key>CFBundleVersion</key><string>15</string>
 <key>CFBundleShortVersionString</key><string>1.8.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>

@@ -68,7 +68,9 @@ class ModeTests(unittest.TestCase):
         path = self.snapshot(self.focus)
         self.assertIn(str(path.relative_to(self.home)), preview["files"])
         expected = [{**self.astra, "multi_agent_reasoning_effort": "high"}, *self.catalog[1:]]
-        self.assertEqual(json.loads(path.read_bytes())["models"], expected)
+        snapshot = json.loads(path.read_bytes())
+        self.assertEqual(snapshot["models"], expected)
+        self.assertEqual(snapshot["_kittiwake"]["effort"], "high")
         self.assertEqual([p.read_bytes() for p in protected], original)
         self.select("focus")
         self.assertEqual(self.draft["effort"], "ultra")

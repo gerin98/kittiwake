@@ -1,4 +1,4 @@
-"""Catalog format shared by Codex Profiles and the standalone model updater."""
+"""Catalog format shared by Kittiwake and the standalone model updater."""
 import hashlib
 import json
 from pathlib import Path
@@ -48,20 +48,20 @@ def snapshot(models, name, slug, effort):
     items = [dict(m, **{KEY: effort}) if m["slug"] == slug else m for m in models]
     info = {"version": 1, "name": name, "model": slug, "effort": effort}
     info["checksum"] = fingerprint([items, info])
-    return encode({"models": items, "_codex_profiles": info})
+    return encode({"models": items, "_kittiwake": info})
 
 
 def read_pin(data, name):
     """Never assume that a file is ours from its name or TOML reference alone."""
     try:
         parsed = json.loads(data)
-        slug = parsed["_codex_profiles"]["model"]
-        effort = parsed["_codex_profiles"]["effort"]
+        slug = parsed["_kittiwake"]["model"]
+        effort = parsed["_kittiwake"]["effort"]
         if data == snapshot(parsed["models"], name, slug, effort):
             return slug, effort
     except (ValueError, TypeError, KeyError, AttributeError):
         pass
-    raise EditorError("The custom model catalog is missing, edited or managed outside Codex Profiles.")
+    raise EditorError("The custom model catalog is missing, edited or managed outside Kittiwake.")
 
 
 def protect_shared(home, ref, owner, configs):
