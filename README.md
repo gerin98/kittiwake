@@ -31,3 +31,7 @@ Choose **New profile**, name it `focus` and select **Create draft**. Choose **Re
 ## Explore the code
 
 Follow a profile save from the [web editor](web/app.js) through the [macOS WebKit bridge](macos/Main.swift) to the [Python code that updates your settings](backend/editor.py). The [development guide](docs/development.md) maps the rest of the project and explains how to run the [tests](tests/).
+
+## License
+
+Codex Profiles is source-available under the [MIT + No Capture License (MITNC-1.1)](LICENSE). Section 2 restricts use by certain AI providers and related parties based on their research and access policies.

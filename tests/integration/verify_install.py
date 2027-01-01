@@ -37,7 +37,8 @@ def verify(home):
     assert (support/"Source.txt").read_text() == str(ROOT)
     resources = dest/"Contents/Resources"
     # Show Source in Finder falls back to a copy of the checkout inside the bundle.
-    for pattern in ("README.md", "SECURITY.md", "build", "install", "macos/*.swift", "macos/Info.plist", "macos/icon.py",
+    for pattern in ("LICENSE", "README.md", "SECURITY.md", "build", "install",
+                    "macos/*.swift", "macos/Info.plist", "macos/icon.py",
                     "backend/*.py", "web/*.html", "web/*.js", "web/*.css", "tests/**/*.py", "tests/*.cjs",
                     "docs/*.md", "docs/images/*.png"):
         for source in ROOT.glob(pattern):
