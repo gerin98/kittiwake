@@ -28,9 +28,11 @@ The sidebar and app icon share [one SVG](../web/kittiwake.svg). The [icon genera
 
 ## Continuous integration and version tags
 
-[CI](https://github.com/gerin98/kittiwake/actions/workflows/ci.yml) runs on every push. It uses an Apple silicon Mac, Python 3.12, Node 22 and a checksum-verified Codex CLI. Tests use temporary settings and need no Codex account or API key. Choose **Run workflow** to retest without changing the version.
+[CI](https://github.com/gerin98/kittiwake/actions/workflows/ci.yml) runs on pushes and pull requests. It uses an Apple silicon Mac, Python 3.12, Node 22 and a checksum-verified Codex CLI. Tests use temporary settings and need no Codex account or API key. Choose **Run workflow** to retest without changing the version.
 
-For a push to `main`, CI tests the next patch version and build number. For example, version `1.9.0` (build 16) becomes `1.9.1` (build 17). The app and its Codex client both use [Info.plist](../macos/Info.plist).
+Only pushes to `main` in `gerin98/kittiwake` start a release. Pull requests and pushes in forks run the test job with read-only repository permissions. The tests generate a temporary signing key to check Sparkle updates without using the release secret.
+
+For a release, CI tests the next patch version and build number. For example, version `1.9.0` (build 16) becomes `1.9.1` (build 17). The app and its Codex client both use [Info.plist](../macos/Info.plist).
 
 After the tests pass, the Mac packages the tested app in a DMG, mounts it read-only, checks the signature and contents, and runs the WebKit check from the disk image. The app is ad hoc signed and has no Apple notarization.
 
@@ -38,7 +40,7 @@ A separate Mac job verifies the DMG against the first job’s SHA-256 and signs 
 
 If the upload fails, choose **Re-run failed jobs** within seven days to reuse the original artifact. The job can resume its own matching draft while the tested commit is still at the tip of `main`. It stops if the draft has conflicting assets. If GitHub left an [empty upload placeholder](https://docs.github.com/en/rest/releases/assets#upload-a-release-asset) in the `starter` state, remove only that zero-byte placeholder from the matching draft before retrying.
 
-Branch rules must allow GitHub Actions to update `main` and create tags. The [built-in GitHub token](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow) keeps the bot's push from starting another run. Other branches, tag pushes and manual runs only run tests.
+Review changes to the workflow, build and signing scripts before merging. Branch rules must allow GitHub Actions to update `main` and create tags. The [built-in GitHub token](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow) keeps the bot's push from starting another run.
 
 After a successful run, use `git pull --ff-only` on a clean local `main` before starting the next change.
 
