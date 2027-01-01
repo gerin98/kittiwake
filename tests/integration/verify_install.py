@@ -35,7 +35,9 @@ def verify(home):
 
     run("./install", "--no-launch")
     assert not codex.exists()
-    assert (support/"Source.txt").read_text() == str(ROOT)
+    # macOS may expose the same checkout under both /var and /private/var.
+    recorded = Path((support/"Source.txt").read_text())
+    assert recorded.is_absolute() and recorded.samefile(ROOT)
     resources = dest/"Contents/Resources"
     info = plistlib.loads((dest/"Contents/Info.plist").read_bytes())
     assert info["CFBundleIdentifier"] == "local.kittiwake.editor"

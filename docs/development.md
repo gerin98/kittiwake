@@ -26,6 +26,18 @@ Run [`./build`](../build) from the checkout. When you add a source file, include
 
 The sidebar and app icon share [one SVG](../web/kittiwake.svg). The [icon generator](../macos/icon.swift) renders the macOS sizes at build time.
 
+## Continuous integration and version tags
+
+[CI](https://github.com/gerin98/kittiwake/actions/workflows/ci.yml) runs on every push. It uses an Apple silicon Mac, Python 3.12, Node 22 and a checksum-verified Codex CLI. Tests use temporary settings and need no Codex account or API key. Choose **Run workflow** to retest without changing the version.
+
+For a push to `main`, CI tests the next patch version and build number. For example, version `1.9.0` (build 16) becomes `1.9.1` (build 17). The app and its Codex client both use [Info.plist](../macos/Info.plist).
+
+After the tests pass, a separate job with write access checks that `main` still points to the original push and that the proposed files match the tested Git tree. It pushes the version commit and its annotated tag (for example, `v1.9.1`) together. A newer push supersedes an older run. Existing tags are never moved. Branch rules must allow GitHub Actions to update `main` and create tags.
+
+The [built-in GitHub token](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow) keeps the bot's push from starting another run. Other branches and tag pushes run tests only. Tags do not publish a GitHub Release or upload an app.
+
+After a successful run, use `git pull --ff-only` on a clean local `main` before starting the next change.
+
 ## Run the tests
 
 Run these commands from the repository root. The offline interface tests use Node.js and have been tested with Node 22.
@@ -35,6 +47,8 @@ python3 -B -m unittest discover
 node tests/test_ui.cjs
 ```
 
+From a Git checkout, run `python3 -B .github/scripts/test_version.py` to test version bumps and tags against a temporary local repository. The CI scripts are excluded from the bundled source copy.
+
 After building, test the first installation, missing settings, upgrades and backups in a disposable home.
 
 ```sh
@@ -42,11 +56,11 @@ After building, test the first installation, missing settings, upgrades and back
 python3 -B -m tests.integration.verify_install
 ```
 
-The next two checks use the local Codex CLI with synthetic profiles and plugins in temporary directories.
+The next two checks use the local Codex CLI with synthetic profiles and plugins in temporary directories. The second also tests all three inventory tabs in the built app. Omit `--check-ui` to run just the CLI checks.
 
 ```sh
 python3 -B -m tests.integration.smoke_profiles
-python3 -B -m tests.integration.smoke_inventory
+python3 -B -m tests.integration.smoke_inventory --check-ui
 ```
 
 Use the native WebKit check to exercise the built app with your own settings without saving. Omit `--check-skills --check-mcps --check-plugins` to skip the CLI inventory checks.

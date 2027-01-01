@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import plistlib
 import select
 import subprocess
 import time
@@ -87,7 +88,10 @@ def with_server(executable, cwd, query, timeout=10, home=None):
         raise TimeoutError("Codex did not respond in time.")
 
     try:
-        send("initialize", {"clientInfo":{"name":"kittiwake", "title":"Kittiwake", "version":"1.9.0"}}, 1)
+        # The build includes the same plist alongside the Python sources.
+        with (Path(__file__).resolve().parents[1]/"macos/Info.plist").open("rb") as source:
+            version = plistlib.load(source)["CFBundleShortVersionString"]
+        send("initialize", {"clientInfo":{"name":"kittiwake", "title":"Kittiwake", "version":version}}, 1)
         receive(1)
         send("initialized", {})
         seq = 1

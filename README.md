@@ -5,6 +5,12 @@
 <h1 align="center">Kittiwake</h1>
 
 <p align="center">
+  <a href="https://github.com/gerin98/kittiwake/actions/workflows/ci.yml?query=branch%3Amain">
+    <img src="https://github.com/gerin98/kittiwake/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status for main">
+  </a>
+</p>
+
+<p align="center">
   <strong>The right agents, tools and settings for every task.</strong><br>
   An independent macOS profile manager for Codex.
 </p>

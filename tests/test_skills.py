@@ -1,6 +1,7 @@
 """Offline tests of Codex skill metadata and the stdio protocol using a disposable stub."""
 import json
 from pathlib import Path
+import plistlib
 import shlex
 import sys
 import tempfile
@@ -136,6 +137,16 @@ assert os.path.samefile(request["params"]["cwds"][0],".")
 ''' + reply)
             app.chmod(0o700)
             return inventory(app, Path(tmp), timeout)
+
+    def test_client_advertises_the_app_version(self):
+        with (Path(__file__).resolve().parents[1]/"macos/Info.plist").open("rb") as source:
+            expected = plistlib.load(source)["CFBundleShortVersionString"]
+        result = self.query('''
+version = first["params"]["clientInfo"]["version"]
+row = {"skills":[{"name":"example", "description":version}]}
+print(json.dumps({"id":request["id"], "result":{"data":[row]}}),flush=True)
+''')
+        self.assertEqual(result["skills"][0]["description"], expected)
 
     def test_interleaved_messages_multi_chunk_reply_and_issues(self):
         result = self.query('''

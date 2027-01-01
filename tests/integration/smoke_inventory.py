@@ -2,9 +2,12 @@
 
 This fixture has no credentials or external endpoints. All MCP launch paths are inert.
 """
+import argparse
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import tomllib
 from unittest.mock import patch
@@ -152,8 +155,16 @@ def run_tests(root, home):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--check-ui", action="store_true", help="Also exercise the built app with the synthetic inventory.")
+    options = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="kittiwake-switches-") as tmp:
         root = Path(tmp).resolve()
         home = fixture(root, codex_executable())
         with patch.dict(os.environ, {"HOME":str(root), "CODEX_HOME":str(home)}):
+            if options.check_ui:
+                (root/".local/bin/python3").symlink_to(sys.executable)
+                binary = Path(__file__).resolve().parents[2]/"Kittiwake.app/Contents/MacOS/Kittiwake"
+                subprocess.run([binary, "--check-ui", "--check-skills", "--check-mcps", "--check-plugins"],
+                               check=True, timeout=90)
             run_tests(root, home)
