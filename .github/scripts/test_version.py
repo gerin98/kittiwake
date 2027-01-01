@@ -40,7 +40,8 @@ class VersionTests(unittest.TestCase):
         prefix, patch = self.expected["CFBundleShortVersionString"].rsplit(".", 1)
         self.expected["CFBundleShortVersionString"] = f"{prefix}.{int(patch) + 1}"
         self.expected["CFBundleVersion"] = str(int(self.expected["CFBundleVersion"]) + 1)
-        self.tag = "refs/tags/v" + self.expected["CFBundleShortVersionString"]
+        self.tag_name = "v" + self.expected["CFBundleShortVersionString"]
+        self.tag = "refs/tags/" + self.tag_name
 
     def git(self, *args, remote=False):
         return subprocess.run(["git", *args], cwd=self.remote if remote else self.repo,
@@ -50,6 +51,9 @@ class VersionTests(unittest.TestCase):
         result = subprocess.run([sys.executable, "-B", SCRIPT, *args], cwd=self.repo,
                                 env=self.env, capture_output=True, text=True, timeout=20)
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
+        if not ok:
+            self.assertNotIn("Ready to release", result.stdout)
+        return result.stdout.splitlines()
 
     def prepare(self):
         self.version("prepare")
@@ -59,9 +63,10 @@ class VersionTests(unittest.TestCase):
         self.git("restore", "--staged", "--worktree", str(PLIST))
         return tree
 
-    def test_publish_tags_exact_tested_tree_and_stale_retry_is_a_noop(self):
+    def test_publish_and_verified_retry_identify_the_same_release(self):
         tree = self.prepare()
-        self.version("publish", tree)
+        ready = "Ready to release " + self.tag_name
+        self.assertEqual(self.version("publish", tree)[-1], ready)
         self.assertEqual(self.git("rev-parse", "main^", remote=True), self.start)
         self.assertEqual(self.git("rev-parse", "main^{tree}", remote=True), tree)
         self.assertEqual(self.git("cat-file", "-t", self.tag, remote=True), "tag")
@@ -69,7 +74,20 @@ class VersionTests(unittest.TestCase):
                          self.git("rev-parse", "main", remote=True))
         refs = self.git("show-ref", remote=True)
         self.git("checkout", "-q", "--detach", self.start)
-        self.version("publish", tree)
+        # A fresh workflow retry has no local copy of the tag.
+        self.git("tag", "-d", self.tag_name)
+        self.assertEqual(self.version("publish", tree)[-1], ready)
+        self.assertEqual(self.git("show-ref", remote=True), refs)
+
+    def test_superseded_run_cannot_release_a_different_tree(self):
+        tree = self.prepare()
+        self.git("commit", "--allow-empty", "-qm", "Different push")
+        self.git("tag", "-a", self.tag_name, "-m", "Different build")
+        self.git("push", "origin", "HEAD:refs/heads/main", self.tag)
+        self.git("checkout", "-q", "--detach", self.start)
+        refs = self.git("show-ref", remote=True)
+        output = self.version("publish", tree)
+        self.assertFalse(any(line.startswith("Ready to release") for line in output))
         self.assertEqual(self.git("show-ref", remote=True), refs)
 
     def test_wrong_tree_cannot_publish(self):

@@ -14,6 +14,8 @@ jobs:
     timeout-minutes: 20
     outputs:
       tree: ${{ steps.candidate.outputs.tree }}
+      artifact: ${{ steps.bundle.outputs.artifact-id }}
+      sha256: ${{ steps.package.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,10 +36,11 @@ jobs:
           git add -- macos/Info.plist
           echo "tree=$(git write-tree)" >> "$GITHUB_OUTPUT"
 
-      - name: Python and versioning tests
+      - name: Python and release tests
         run: |
           python3 -B -m unittest discover
           python3 -B .github/scripts/test_version.py
+          python3 -B .github/scripts/test_release.py
       - name: JavaScript interface tests
         run: node tests/test_ui.cjs
       - name: Build and verify the signed app
@@ -60,9 +63,25 @@ jobs:
         run: python3 -B -m tests.integration.smoke_profiles
       - name: Test skills, MCP servers and plugins in Codex and WebKit
         run: python3 -B -m tests.integration.smoke_inventory --check-ui
+      - name: Package and verify the tested app
+        if: steps.candidate.outputs.tree != ''
+        id: package
+        run: |
+          /bin/zsh .github/scripts/package-dmg.zsh "$RUNNER_TEMP/release"
+          echo "sha256=$(cut -d ' ' -f1 "$RUNNER_TEMP"/release/*.dmg.sha256)" >> "$GITHUB_OUTPUT"
+      - name: Pass the verified DMG to the release job
+        if: steps.candidate.outputs.tree != ''
+        id: bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kittiwake-arm64-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
 
-  version:
-    name: Commit and tag the tested version
+  release:
+    name: Tag and publish the verified DMG
     needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.deleted
     runs-on: ubuntu-24.04
@@ -74,7 +93,15 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: true
-      - name: Push the release commit and tag together
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.test.outputs.artifact }}
+          path: ${{ runner.temp }}/release
+          merge-multiple: true
+      - name: Commit, tag and publish the GitHub Release
         env:
           TESTED_TREE: ${{ needs.test.outputs.tree }}
-        run: python3 -B .github/scripts/version.py publish "$TESTED_TREE"
+          DMG_SHA256: ${{ needs.test.outputs.sha256 }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 -B .github/scripts/release.py "$RUNNER_TEMP/release"

@@ -32,9 +32,13 @@ The sidebar and app icon share [one SVG](../web/kittiwake.svg). The [icon genera
 
 For a push to `main`, CI tests the next patch version and build number. For example, version `1.9.0` (build 16) becomes `1.9.1` (build 17). The app and its Codex client both use [Info.plist](../macos/Info.plist).
 
-After the tests pass, a separate job with write access checks that `main` still points to the original push and that the proposed files match the tested Git tree. It pushes the version commit and its annotated tag (for example, `v1.9.1`) together. A newer push supersedes an older run. Existing tags are never moved. Branch rules must allow GitHub Actions to update `main` and create tags.
+After the tests pass, the Mac packages the tested app in a DMG, mounts it read-only, checks the signature and contents, and runs the WebKit check from the disk image. The app is ad hoc signed and has no Apple notarization.
 
-The [built-in GitHub token](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow) keeps the bot's push from starting another run. Other branches and tag pushes run tests only. Tags do not publish a GitHub Release or upload an app.
+A separate job with write access verifies the download against the Mac’s SHA-256, checks that `main` still points to the original push and compares the proposed files with the tested Git tree. It pushes the version commit and its annotated tag together, then uploads the DMG and checksum to a draft [GitHub Release](https://github.com/gerin98/kittiwake/releases). It verifies both uploaded digests before publishing. A newer push supersedes an older run. Existing tags and published assets are never replaced.
+
+If the upload fails, choose **Re-run failed jobs** within seven days to reuse the original artifact. The job can resume its own matching draft while the tested commit is still at the tip of `main`. It stops if the draft has conflicting assets. If GitHub left an [empty upload placeholder](https://docs.github.com/en/rest/releases/assets#upload-a-release-asset) in the `starter` state, remove only that zero-byte placeholder from the matching draft before retrying.
+
+Branch rules must allow GitHub Actions to update `main` and create tags. The [built-in GitHub token](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow) keeps the bot's push from starting another run. Other branches, tag pushes and manual runs only run tests.
 
 After a successful run, use `git pull --ff-only` on a clean local `main` before starting the next change.
 
@@ -47,7 +51,7 @@ python3 -B -m unittest discover
 node tests/test_ui.cjs
 ```
 
-From a Git checkout, run `python3 -B .github/scripts/test_version.py` to test version bumps and tags against a temporary local repository. The CI scripts are excluded from the bundled source copy.
+From a Git checkout, run `python3 -B .github/scripts/test_version.py` to test version bumps and tags against a temporary local repository. Run `python3 -B .github/scripts/test_release.py` to test publication offline. On Apple silicon, run `/bin/zsh .github/scripts/package-dmg.zsh .build/release` after building to create and check a DMG. Choose a new output directory each time. The CI scripts are excluded from the bundled source copy.
 
 After building, test the first installation, missing settings, upgrades and backups in a disposable home.
 

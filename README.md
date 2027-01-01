@@ -27,11 +27,15 @@ Save one profile for quick fixes and another for code reviews. Choose the models
 - [**Skills and MCP servers**](docs/skills-and-mcps.md) — Organize installed tools and turn them on or off.
 - [**Plugins**](docs/skills-and-mcps.md#manage-installed-plugins) — See what each plugin provides and enable or disable it without uninstalling it.
 
-## Install from source
+## Install on macOS
 
-You’ll need macOS 13+, Xcode Command Line Tools, Python 3.11+ and a local Codex installation.
+[**Download the latest DMG for Apple silicon**](https://github.com/gerin98/kittiwake/releases/latest). You’ll need macOS 13+, Python 3.11+ and Codex. Sign in to Codex and open its model picker once.
 
-Sign in to Codex and open its model picker once. Clone this repository, then run these commands from the project folder.
+Open the DMG, drag **Kittiwake** into **Applications** and eject the disk image. The app is ad hoc signed and hasn’t been notarized by Apple. See [first launch and updates](docs/setup.md#first-launch) if macOS blocks it or you already have a copy.
+
+### Install from source
+
+To build it yourself, install Xcode Command Line Tools, clone this repository and run these commands from the project folder.
 
 ```sh
 ./build

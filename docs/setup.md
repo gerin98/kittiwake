@@ -4,15 +4,23 @@
 
 ## Before you start
 
-- Use a Mac running macOS 13 or later. Sign in to a desktop session so the installer can check the WebKit interface.
-- Install Xcode Command Line Tools (including Swift). You’ll also need Python 3.11 or later. The app uses only the Python standard library.
+- Use a Mac running macOS 13 or later. The release DMG requires Apple silicon.
+- Install [Python 3.11 or later](https://www.python.org/downloads/macos/). The app uses only the Python standard library.
 - Install Codex, sign in and open its model picker to populate `models_cache.json` in your Codex home. The default location is `~/.codex`. An existing `config.toml` is optional.
 
 The app uses your own models, profiles and tools. The project ships without accounts, API keys, model catalogs, profiles or specialist definitions.
 
 ## Install
 
-Clone this repository using the URL in GitHub’s **Code** menu. Open Terminal in the cloned folder and run the following commands.
+1. Download the `.dmg` under **Assets** on the [latest release](https://github.com/gerin98/kittiwake/releases/latest).
+2. Open the disk image and drag **Kittiwake** onto **Applications**. If you already have a copy, follow [Update or uninstall](#update-or-uninstall).
+3. Eject the disk image and open Kittiwake from Applications.
+
+To check the download, save the matching `.dmg.sha256` file in the same folder. In Terminal, run `shasum -a 256 -c Kittiwake-1.9.2-arm64.dmg.sha256` there, substituting your version. The result should say `OK`.
+
+### Build from source
+
+Install Xcode Command Line Tools (including Swift) and sign in to a desktop session so the installer can check the WebKit interface. Clone this repository using GitHub’s **Code** menu. Open Terminal in the cloned folder and run the following commands.
 
 ```sh
 ./build
@@ -23,6 +31,8 @@ The build generates the icon, compiles for your Mac and signs the app locally. T
 
 ## First launch
 
+The downloaded app is ad hoc signed and hasn’t been notarized by Apple. If macOS blocks it, only proceed if you trust the download. After trying to open it, review [Apple’s guidance](https://support.apple.com/en-us/102445) on **System Settings → Privacy & Security → Open Anyway**.
+
 Choose [**New profile**](profiles.md#create-a-profile) to experiment with model and agent settings while keeping your global choices intact. To change the defaults for new sessions, edit **Global defaults**. The app shows saved settings, which may differ from a running session or another client.
 
 ### Use a different Codex home
@@ -30,12 +40,14 @@ Choose [**New profile**](profiles.md#create-a-profile) to experiment with model 
 The app reads `CODEX_HOME` from its own environment. If you use a separate Codex home, quit the running app and launch the executable from Terminal. Substitute your directory for the example below.
 
 ```sh
-CODEX_HOME="$HOME/.codex-other" "$HOME/Applications/Kittiwake.app/Contents/MacOS/Kittiwake"
+CODEX_HOME="$HOME/.codex-other" "/Applications/Kittiwake.app/Contents/MacOS/Kittiwake"
 ```
 
 ## Update or uninstall
 
-Quit Kittiwake, then run these commands from your original checkout.
+**DMG updates are manual.** Quit Kittiwake, open the [latest DMG](https://github.com/gerin98/kittiwake/releases/latest) and replace your existing copy in the same folder. If you’re switching from a source installation, drag the app into `~/Applications` to avoid a second copy in `/Applications`. Eject the image and reopen the app. Saved profiles live outside the app bundle.
+
+**To update from source**, quit Kittiwake and run these commands from your original checkout.
 
 ```sh
 git pull --ff-only
@@ -45,7 +57,7 @@ git pull --ff-only
 
 The installer keeps the previous app in the `~/Library/Application Support/Kittiwake/Backups/` folder. This backup covers the app bundle. [Undo last save](profiles.md#reload-discard-and-undo) restores the most recent settings change.
 
-To uninstall, quit the app and remove `Kittiwake.app` from `~/Applications`. Your Codex home, including saved settings and any undo copy, stays on disk. To remove the copy, use **Settings → Delete undo copy** before uninstalling.
+To uninstall, quit the app and remove `Kittiwake.app` from `/Applications` or `~/Applications`. Your Codex home, including saved settings and any undo copy, stays on disk. To remove the copy, use **Settings → Delete undo copy** before uninstalling.
 
 ## Troubleshooting
 
