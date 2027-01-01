@@ -26,6 +26,10 @@ Run [`./build`](../build) from the checkout. When you add a source file, include
 
 The sidebar and app icon share [one SVG](../web/kittiwake.svg). The [icon generator](../macos/icon.swift) renders the macOS sizes at build time.
 
+## Pull request approval
+
+Open a PR against `main`. The repository owner, @gerin98, reviews changes across the entire repository, including workflow and ownership files. Get fresh approval after pushing more changes. For an owner-authored PR, the owner can use GitHub’s PR-only bypass. Direct pushes to `main` are blocked under the owner approval ruleset.
+
 ## Continuous integration and version tags
 
 [CI](https://github.com/gerin98/kittiwake/actions/workflows/ci.yml) runs when you open or reopen a pull request, push new commits to an open pull request, or push to `main`. To test a feature branch before opening a pull request, choose **Run workflow** and select the branch.
@@ -34,17 +38,17 @@ Tests run on an Apple silicon Mac with Python 3.12, Node 22 and a checksum-verif
 
 Only pushes to `main` in `gerin98/kittiwake` start a release. All other runs, including those in forks, use read-only repository permissions and skip packaging and release signing.
 
-For a release, CI tests the next patch version and build number. For example, version `1.9.0` (build 16) becomes `1.9.1` (build 17). The app and its Codex client both use [Info.plist](../macos/Info.plist).
+CI adds the number of first-parent commits since the `v1.9.5` baseline (build 21) to both the patch and build numbers. Each merge commit or squash adds one. Rebasing several commits or skipping a superseded run can leave gaps. Retrying the same commit produces the same version. The app and its Codex client both use [Info.plist](../macos/Info.plist).
 
 After the tests pass, the Mac packages the tested app in a DMG, mounts it read-only, checks the signature and contents, and runs the WebKit check from the disk image. The app is ad hoc signed and has no Apple notarization.
 
-A separate Mac job verifies the DMG against the first job’s SHA-256 and signs the DMG and Sparkle feed. It checks that `main` still points to the original push and compares the proposed files with the tested Git tree. It pushes the version commit and its annotated tag together, then uploads the DMG, checksum and signed `appcast.xml` to a draft [GitHub Release](https://github.com/gerin98/kittiwake/releases). It verifies all three uploaded digests before publishing. A newer push supersedes an older run. Existing tags and published assets are never replaced.
+A separate Mac job verifies the DMG against the first job’s SHA-256 and signs the DMG and Sparkle feed. It checks that `main` still points to the original push and compares the proposed files with the tested Git tree. It publishes the version commit through an annotated tag, leaving `main` at the reviewed commit. It then uploads the DMG, checksum and signed `appcast.xml` to a draft [GitHub Release](https://github.com/gerin98/kittiwake/releases). It verifies all three uploaded digests before publishing. A newer push supersedes an older run and can leave an unpublished tag or draft. Existing tags and published assets are never replaced.
 
 If the upload fails, choose **Re-run failed jobs** within seven days to reuse the original artifact. The job can resume its own matching draft while the tested commit is still at the tip of `main`. It stops if the draft has conflicting assets. If GitHub left an [empty upload placeholder](https://docs.github.com/en/rest/releases/assets#upload-a-release-asset) in the `starter` state, remove only that zero-byte placeholder from the matching draft before retrying.
 
-Review changes to the workflow, build and signing scripts before merging. Branch rules must allow GitHub Actions to update `main` and create tags. The [built-in GitHub token](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow) keeps the bot's push from starting another run.
+Review changes to the workflow, build and signing scripts before merging. GitHub Actions needs permission to create release tags. No branch protection exception or personal access token is needed. The version fields on `main` stay at the baseline. Use the release tag to build a specific published version from source.
 
-After a successful run, use `git pull --ff-only` on a clean local `main` before starting the next change.
+After a successful run, use `git fetch --tags` to retrieve the versioned source.
 
 ## Update signing
 

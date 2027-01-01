@@ -37,7 +37,7 @@ Choose **Kittiwake → Check for Updates…** to get the next release. [Automati
 
 ### Install from source
 
-To build it yourself, install Xcode Command Line Tools, clone this repository and run these commands from the project folder. The first build downloads and verifies [Sparkle](https://sparkle-project.org/), the macOS update framework.
+To build it yourself, install Xcode Command Line Tools, clone this repository, check out the [published release tag](https://github.com/gerin98/kittiwake/releases/latest) and run these commands from the project folder. Development builds from `main` use the baseline version. The first build downloads and verifies [Sparkle](https://sparkle-project.org/), the macOS update framework.
 
 ```sh
 ./build
