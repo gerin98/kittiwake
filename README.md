@@ -2,6 +2,11 @@
 
 A macOS app for editing local Codex settings. Choose a model and reasoning effort, create named profiles, configure specialist subagents, and manage skills and MCP servers. Review the affected files before saving and undo your most recent save.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/codex-profiles-dark.png">
+  <img src="docs/images/codex-profiles.png" alt="The sample Focus profile in Ultra mode, with lead agent settings, subagent defaults and four specialists.">
+</picture>
+
 The app reads your own Codex home. The project ships without accounts, API keys, profiles, specialist definitions or model catalogs.
 
 ## Install from source
