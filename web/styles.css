@@ -80,6 +80,10 @@ header { margin-bottom: 18px }
 .cmd { font: 12px ui-monospace, Menlo, monospace; -webkit-user-select: text; color: var(--muted); overflow-wrap: anywhere }
 .plain { padding: 4px; border-radius: 5px }
 .plain svg { height: 14px; width: 14px }
+#deleteProfile { padding: 8px }
+#deleteProfile svg { width: 16px; height: 16px }
+#deleteProfile:hover, #deleteProfile:focus-visible, button.destructive { color: var(--danger); background: var(--error-bg) }
+button.destructive:hover { border-color: var(--danger) }
 .profile-actions { justify-content: flex-end; flex-wrap: wrap; flex-shrink: 0 }
 #saved { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--text); font-size: 13px }
 #saved svg { stroke: var(--success); stroke-width: 2 }

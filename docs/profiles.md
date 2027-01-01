@@ -4,7 +4,7 @@
 
 A named profile lets you try a different model, reasoning mode or team of specialists while keeping your global defaults intact. Select the profile in the sidebar to see its settings and copy its launch command.
 
-[Create a profile](#create-a-profile) · [Modes](#modes-and-appearance) · [Specialists](#subagents-and-specialists) · [Undo](#reload-discard-and-undo)
+[Create a profile](#create-a-profile) · [Delete a profile](#delete-a-profile) · [Modes](#modes-and-appearance) · [Specialists](#subagents-and-specialists) · [Undo](#reload-discard-and-undo)
 
 ## Create a profile
 
@@ -26,6 +26,14 @@ If the CLI warns that `--profile` requires embedded mode, the profile still load
 **No pending changes** means the editor matches the saved settings. Edit a setting to reveal **Review changes**, then check the affected files before confirming. Unrelated settings stay in place. Start a new Codex session to use your changes.
 
 Choose **Use as default** on a saved profile to apply its model choices without a CLI flag. Review the changes to the global model, subagent defaults and shared specialists. Other profiles can inherit these changes. Profile-only specialists stay with their profile.
+
+## Delete a profile
+
+Select a saved profile in the sidebar and click the trash button in its header. Review the file list, then choose **Delete profile**. **Cancel** keeps your draft. Confirming discards unsaved edits to that profile and returns you to **Global defaults**.
+
+Kittiwake removes the profile configuration, its registered private specialists and its managed model catalog. Shared specialists and external files stay in place. If another profile uses a file marked for deletion, Kittiwake stops before changing anything.
+
+Choose **Undo last save** before your next save to restore the saved profile and its files. For a new, unsaved profile, choose **Discard** instead. Global defaults cannot be deleted.
 
 ## Modes and appearance
 

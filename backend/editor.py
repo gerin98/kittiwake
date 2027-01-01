@@ -21,6 +21,7 @@ from backend.profile_catalog import (CATALOG, DIRECTORY, catalog_path, fingerpri
                                      protect_shared, regular, snapshot, ultra_default)
 
 IDENT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*")
+PROFILE_PATH = re.compile(rf"{IDENT.pattern}\.config\.toml")
 CATALOG_PATH = re.compile(rf"{DIRECTORY}/(?:global|profile-({IDENT.pattern}))\.json")
 ROLE_PATH = re.compile(rf"agents/[^/\x00]+\.toml|profile-editor-roles/({IDENT.pattern})/({IDENT.pattern})\.toml")
 UNDO = ".profile-editor-undo.json"
@@ -248,6 +249,26 @@ def catalog_info(files, cfg, name, lead, catalog):
     return "external", "", "", False
 
 
+def delete_profile(files, current, name):
+    check(isinstance(name, str) and IDENT.fullmatch(name), "Choose a saved, named profile to delete.")
+    profile = next((p for p in current["profiles"] if p["name"] == name), None)
+    check(profile, "Profile no longer exists. Reload settings.")
+    target = filename(name)
+    # Detach the profile first. Undo restores its dependencies before the profile.
+    changes = {target: None}
+    registrations = doc(files[target]).get("agents", {})
+    for role in profile["roles"]:
+        key = role["name"]
+        source = special_path(name, key)
+        settings = registrations.get(key)
+        if isinstance(settings, dict) and settings.get("config_file") == source:
+            verify_role_file(source, files[source])
+            changes[source] = None
+    if profile["catalog"] == "managed":
+        changes[catalog_path(name)] = None
+    return changes
+
+
 def check_references(home, files, changes):
     effective = files | changes
     configs = {k:doc(v) for k,v in effective.items() if k != delegation.PATH and "/" not in k and v is not None}
@@ -257,14 +278,23 @@ def check_references(home, files, changes):
         if match:
             name = match.group(1) or ""
             protect_shared(home, rel, filename(name), configs)
-        if not rel.startswith(("agents/", "profile-editor-roles/")):
+        deleting_profile = changes[rel] is None and PROFILE_PATH.fullmatch(rel)
+        if deleting_profile:
+            name = rel.removesuffix(".config.toml")
+            for config, cfg in configs.items():
+                selected = cfg.get("profile")
+                check(not isinstance(selected, str) or selected.casefold() != name.casefold(),
+                      f"{config} selects {name}. Change that setting first.")
+        elif not rel.startswith(("agents/", "profile-editor-roles/")):
             continue
-        if changes[rel] is None:
+        elif changes[rel] is None:
             # A description-only [agents.name] table can still register a role in Codex.
             # Removing a global file must leave only explicit, independent profile copies.
             scope, local_key = ROLE_PATH.fullmatch(rel).groups()
             removed = doc(files[rel]).get("name", local_key)
-            for config, cfg in configs.items():
+            # For a deleted profile only actual path references matter, checked below.
+            registrations = {} if scope and filename(scope) not in configs else configs
+            for config, cfg in registrations.items():
                 if scope and config not in ("config.toml", filename(scope)):
                     continue
                 registration = cfg.get("agents", {}).get(removed)
@@ -325,7 +355,9 @@ def state(files, catalog):
     check(models,"No visible models. Open Codex and refresh the model picker first.")
     # Treat missing global settings as a draft. The revision and Undo must still
     # distinguish an absent config from an existing, zero-byte config.
-    configs = {"config.toml": b""} | {k: v for k, v in files.items() if k != delegation.PATH and "/" not in k}
+    # Keep new and restored profiles in the same sidebar order as a fresh load.
+    configs = {"config.toml": files.get("config.toml", b"")}
+    configs.update((path, files[path]) for path in sorted(files) if "/" not in path and path.endswith(".config.toml"))
     root = doc(configs["config.toml"])
     role_files = {}
     for path, data in files.items():
@@ -542,7 +574,8 @@ def process_request(home, message):
         for path, entry in undo.items():
             match = CATALOG_PATH.fullmatch(path)
             role_path = ROLE_PATH.fullmatch(path)
-            check((path in files or ((match or role_path or path == delegation.PATH) and entry["before"] is not None))
+            restorable = match or role_path or PROFILE_PATH.fullmatch(path) or path == delegation.PATH
+            check((path in files or (restorable and entry["before"] is not None))
                   and digest(files.get(path))==entry["after"],"Files changed since installation. Undo stopped.")
             changes[path] = base64.b64decode(entry["before"], validate=True) if entry["before"] is not None else None
             if role_path and path not in files:
@@ -554,7 +587,11 @@ def process_request(home, message):
         journal = None
     else:
         check(action in ("save","preview"),"Unknown action.")
-        if "library" in message:
+        if "deleteProfile" in message:
+            check("profile" not in message and "library" not in message and "changes" not in message,
+                  "Review profile deletion separately.")
+            changes = delete_profile(files, current, message["deleteProfile"])
+        elif "library" in message:
             check("profile" not in message, "Review profile settings separately.")
             changes = library_plan(home, files.get("config.toml", b""), message["library"], message.get("changes"))
         else:

@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id), esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
 let state, base, p, review, timer, standardChoice, ultraChoice
 let working = false, pending = '', target = '', page = 'editor'
-let pendingLibrary = '', lastLibrarySave = ''
+let pendingLibrary = '', lastLibrarySave = '', pendingDelete = ''
 const send = x => window.webkit.messageHandlers.profiles.postMessage(x)
 const click = (id, fn) => { if ($(id)) $(id).onclick = fn }
 const title = n => n ? n[0].toUpperCase()+n.slice(1) : 'Global defaults'
@@ -59,6 +59,7 @@ function request(action, other = {}) {
   if (working) return
   pending = action
   pendingLibrary = other.library || ''
+  pendingDelete = other.deleteProfile || ''
   working = true
   $('app').inert = true
   if (other.profile) {
@@ -136,6 +137,18 @@ function leadSummary(entry) {
   if (entry.effort !== 'ultra') return label+' · '+effort(entry.effort)
   const {external, autoLabel} = ultraSettings(entry)
   return label+' · '+(external ? 'External catalog' : entry.ultraEffort ? effort(entry.ultraEffort) : autoLabel)
+}
+
+function confirmProfileDeletion(name, files) {
+  const warning = dirty() ? '<p>Unsaved edits to this profile will be discarded.</p>' : ''
+  popup('Delete '+title(name)+'?',
+    `<p>The saved profile and the files below will be deleted. Global defaults and shared specialists will stay unchanged.</p>
+     <div class="changes">${files.map(esc).join('<br>')}</div>${warning}
+     <p>Use <b>Undo last save</b> to restore the saved profile before your next save.</p>
+     <p>${undoNotice}</p>`,
+    'Delete profile', () => request('save', {deleteProfile:name}))
+  $('go').className = 'destructive'
+  $('cancel').focus()
 }
 
 function confirmReview(res) {
@@ -217,7 +230,11 @@ function receive(res) {
     popup('Couldn’t finish', '<p>'+esc(res.error)+'</p>', state ? 'Close' : 'Retry', state ? null : () => request('load'))
     return
   }
-  if (pending === 'preview') { confirmReview(res); return }
+  if (pending === 'preview') {
+    if (pendingDelete) confirmProfileDeletion(pendingDelete, res.removed)
+    else confirmReview(res)
+    return
+  }
   if (pending === 'clearUndo') {
     // Keep all drafts, list selections and the current settings revision intact.
     state.undo = res.undo
@@ -227,7 +244,18 @@ function receive(res) {
     notify('Undo copy deleted. Your settings are unchanged.')
     return
   }
+  if (pending === 'undo') {
+    const restored = res.profiles.find(profile => profile.name && !installed(profile.name))
+    if (restored) target = restored.name
+  }
   state = res
+  if (pending === 'save' && pendingDelete) {
+    lastLibrarySave = ''
+    target = ''
+    choose(target)
+    notify(title(pendingDelete)+' deleted. Use Undo last save to restore it.')
+    return
+  }
   if (pending === 'save' && pendingLibrary) {
     // A switch save updates the revision without replacing an unsaved profile or another list.
     lastLibrarySave = pendingLibrary
@@ -355,6 +383,7 @@ function header(fresh) {
       <span id="limitError" role="alert" hidden>Enter a whole number of at least 1</span>
       <button id="reset" hidden>Discard</button>
       <button id="apply" hidden>Use as default</button>
+      ${p.name && !fresh ? `<button id="deleteProfile" class="plain" title="Delete profile" aria-label="Delete profile" aria-haspopup="dialog">${icon('remove')}</button>` : ''}
       <button class="primary" id="save" hidden>${fresh ? 'Review profile' : 'Review changes'}</button>
     </div>
   </header>`
@@ -873,6 +902,7 @@ function draw(scrollToTop = false) {
     '<p>You won’t be able to undo your last save. Your settings and unsaved drafts will stay as they are. The next save will create a new undo copy.</p>',
     'Delete undo copy', () => request('clearUndo', {undoVersion: state.undoVersion})))
   click('new', duplicate)
+  click('deleteProfile', () => request('preview', {deleteProfile:p.name}))
   click('newSpecialist', () => specialistForm())
   click('aboutSubagents', () => showAgentHelp(false))
   click('aboutSpecialists', () => showAgentHelp(true))
