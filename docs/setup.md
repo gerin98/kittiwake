@@ -20,7 +20,7 @@ To check the download, save the matching `.dmg.sha256` file in the same folder. 
 
 ### Build from source
 
-Install Xcode Command Line Tools (including Swift) and sign in to a desktop session so the installer can check the WebKit interface. Clone this repository using GitHub’s **Code** menu. Open Terminal in the cloned folder and run the following commands.
+Install Xcode Command Line Tools (including Swift) and sign in to a desktop session so the installer can check the WebKit interface. Clone this repository using GitHub’s **Code** menu. For a versioned build, check out the tag shown on the [latest release](https://github.com/gerin98/kittiwake/releases/latest). Builds from `main` show the baseline version and may offer an update even when your source is newer. Open Terminal in the cloned folder and run the following commands.
 
 ```sh
 ./build
@@ -51,10 +51,11 @@ Kittiwake uses [Sparkle](https://sparkle-project.org/) to verify the update feed
 
 **For private releases or older versions**, use [the latest DMG](https://github.com/gerin98/kittiwake/releases/latest). A private feed requires a browser sign-in, so the app offers to open GitHub. Quit Kittiwake and replace your existing copy in the same folder. If you installed from source, drag the app into `~/Applications` to avoid a second copy in `/Applications`. Eject the image and reopen the app.
 
-**To update from source**, quit Kittiwake and run these commands from your original checkout.
+**To update from source**, quit Kittiwake. In your original checkout, replace `vX.Y.Z` with the published release tag.
 
 ```sh
-git pull --ff-only
+git fetch origin --tags
+git switch --detach vX.Y.Z
 ./build
 ./install --replace
 ```

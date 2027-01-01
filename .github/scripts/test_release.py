@@ -22,12 +22,12 @@ class ReleaseTests(unittest.TestCase):
         self.assets = [{"name": p.name, "state": "uploaded",
                         "digest": "sha256:" + hashlib.sha256(p.read_bytes()).hexdigest()}
                        for p in (self.dmg, self.checksum)]
-        self.enterContext(patch.dict(os.environ, GH_REPO="example/kittiwake",
+        self.enterContext(patch.dict(os.environ, GH_REPO="example/kittiwake", GITHUB_SHA="trigger",
                                      DMG_SHA256=digest, APPCAST_SHA256="", TESTED_TREE="tested"))
         self.enterContext(patch.object(release, "next_info", return_value={
             "CFBundleShortVersionString": "1.2.3", "CFBundleVersion": "7"}))
         self.publish = self.enterContext(patch.object(release, "publish", return_value=("v1.2.3", "abc")))
-        self.tips = self.enterContext(patch.object(release, "remote_tips", return_value=("abc", "abc")))
+        self.tips = self.enterContext(patch.object(release, "remote_tips", return_value=("trigger", "abc")))
         self.api = self.enterContext(patch.object(release, "api"))
         self.upload = self.enterContext(patch.object(release.subprocess, "run"))
         self.draft = dict(id=1, tag_name="v1.2.3", draft=True, assets=[], body=release.notes(

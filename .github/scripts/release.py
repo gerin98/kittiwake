@@ -112,7 +112,7 @@ def release(directory):
     if missing:
         subprocess.run(["gh", "release", "upload", tag, *missing], check=True)
     path = f"/{draft['id']}"
-    if remote_tips(tag) != (commit, commit):
+    if remote_tips(tag) != (os.environ["GITHUB_SHA"], commit):
         raise SystemExit("main or the tag changed during upload. Leaving the release as a draft.")
     current = api(path)
     check_draft(current, tag, body)
