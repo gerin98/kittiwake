@@ -120,6 +120,15 @@ def run(home):
                                  f'model_reasoning_effort={json.dumps(model["defaultEffort"])}\n')
     check(home, "focus")
     check(home, "")
+    loaded = request(home, {"action":"load"})
+    draft = dict(loaded["profiles"][0], autoDelegate=True)
+    saved = request(home, dict(action="save", profile=draft, revision=loaded["revision"], overwrite=True))
+    for args in ([], ["-p", "everyday"]):
+        prompt = cli(home, *args, "debug", "prompt-input")
+        assert "Automatic specialist delegation" in prompt
+        assert "Trace the current code path." in prompt
+    request(home, dict(action="undo", revision=saved["revision"]))
+    assert not (home/"AGENTS.md").exists()
 
 
 if __name__ == "__main__":
