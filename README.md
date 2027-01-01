@@ -21,11 +21,6 @@ Save one profile for quick fixes and another for code reviews. Choose the models
 - [**Skills and MCP servers**](docs/skills-and-mcps.md) — Organize installed tools and turn them on or off.
 - [**Plugins**](docs/skills-and-mcps.md#manage-installed-plugins) — See what each plugin provides and enable or disable it without uninstalling it.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/plugins-dark.png">
-  <img src="docs/images/plugins.png" alt="The Plugins tab shows sample installed plugins, their marketplaces, the skills and MCP servers they provide, and their enabled switches.">
-</picture>
-
 ## Install from source
 
 You’ll need macOS 13+, Xcode Command Line Tools, Python 3.11+ and a local Codex installation.
