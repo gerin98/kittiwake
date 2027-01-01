@@ -33,7 +33,7 @@ copy_sources() {
   mkdir -p "$resources/$folder"
   (cd "$folder" && cp "$@" "$resources/$folder/")
 }
-cp README.md build install "$resources/"
+cp README.md SECURITY.md build install "$resources/"
 copy_sources macos Main.swift Info.plist icon.py
 copy_sources web index.html icons.js app.js skills.js styles.css
 copy_sources backend __init__.py editor.py profile_catalog.py codex_client.py skill_inventory.py \

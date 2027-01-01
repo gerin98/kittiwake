@@ -220,11 +220,11 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
     withError error: Error
   ) {
-    if webView === view { fail(error.localizedDescription) }
+    if webView === view { fail("WebKit couldn’t open the bundled editor page. Try reopening the app.") }
   }
 
   func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-    if webView === view { fail(error.localizedDescription) }
+    if webView === view { fail("WebKit couldn’t load the editor. Try reopening the app.") }
   }
 
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -234,7 +234,7 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
   }
 
   private func canClose() -> Bool {
-    if pending == "save" || pending == "undo" { return false }
+    if pending == "save" || pending == "undo" || pending == "clearUndo" { return false }
     guard dirty else { return true }
     let alert = NSAlert()
     alert.messageText = "Discard unsaved changes?"
@@ -660,6 +660,14 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
             return {error:"Restoring a specialist changed other edits."};
         }
         window.showSettings();
+        if (!visible(get('clearUndo')) || get('clearUndo').disabled !== !data.undo)
+          return {error:"Settings did not reflect the saved undo copy."};
+        if (data.undo) {
+          get('clearUndo').click();
+          if (!get('modal').open || get('go').textContent !== 'Delete undo copy')
+            return {error:"Missing confirmation before deleting the undo copy."};
+          get('cancel').click();
+        }
         if (chosenTheme() !== selected || !visible(get('settings')) || visible(get('editor'))
           || document.querySelector('.catalog .count')?.textContent !== String(data.models.length)
           || document.querySelectorAll('.catalog tbody tr').length !== data.models.length)
@@ -683,8 +691,8 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     ) { result in
       guard self.view === web else { return }
       switch result {
-      case .failure(let error):
-        self.fail("Could not display the profile controls. " + error.localizedDescription)
+      case .failure:
+        self.fail("Could not display the profile controls. Try reopening the app.")
       case .success(let value):
         guard starting else { return }
         let info = value as? [String: Any]

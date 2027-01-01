@@ -1,11 +1,13 @@
 """Local, allow-listed Codex profile editor. Only the fields in state() enter the web view."""
 import base64
 import copy
+import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import stat
 import sys
 import tempfile
 import tomllib
@@ -13,6 +15,7 @@ import tomllib
 # The app runs scripts with -I, so add the root containing the backend package.
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from backend import EditorError
 from backend.library_config import library_plan
 from backend.profile_catalog import (CATALOG, DIRECTORY, catalog_path, fingerprint, read_pin,
                                      protect_shared, regular, snapshot, ultra_default)
@@ -33,7 +36,7 @@ TEMPLATE_FIELDS = {"features", "skills", "model_verbosity", "model_reasoning_sum
 
 def check(ok, message):
     if not ok:
-        raise ValueError(message)
+        raise EditorError(message)
 
 
 def doc(data):
@@ -70,6 +73,7 @@ def read_files(home):
             if pattern.startswith(DIRECTORY) and not CATALOG_PATH.fullmatch(rel):
                 continue
             check(not path.is_symlink() and not path.parent.is_symlink(), f"Cannot safely edit symlinked {path.name}.")
+            check(path.is_file(), "A settings path is not a regular file. Check your Codex home.")
             files[rel] = path.read_bytes()
     return files
 
@@ -169,7 +173,7 @@ def load_roles(files, shared, agents, name):
             check(source in files, f"Missing specialist definition for {key} in {filename(name)}.")
             sources[key] = source
         elif key in shared:
-            raise ValueError(f"External role override in {filename(name)}. Editing this setup is unsupported.")
+            raise EditorError(f"External role override in {filename(name)}. Editing this setup is unsupported.")
     roles = []
     for key, source in sorted(sources.items()):
         role = doc(files[source])
@@ -283,7 +287,24 @@ def check_references(home, files, changes):
                       f"{config} also uses {rel}. No files changed.")
 
 
-def state(home, files, catalog):
+def undo_info(backup):
+    try:
+        info = backup.lstat()
+    except FileNotFoundError:
+        return None
+    return info if stat.S_ISREG(info.st_mode) else None
+
+
+def undo_status(info):
+    # These attributes survive publishing the temporary file by link or rename.
+    # Use them to identify the copy shown in Settings without reading its contents.
+    if info is None:
+        return {"undo": False, "undoVersion": None}
+    version = fingerprint([info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns])
+    return {"undo": True, "undoVersion": version}
+
+
+def state(files, catalog):
     models = []
     defaults = {}
     for model in catalog["models"]:
@@ -324,7 +345,7 @@ def state(home, files, catalog):
                          ultraEffort=pin if effort == "ultra" and saved_model==lead else "",
                          defaultModel=agents.get(DEFAULT,""),defaultEffort=agents.get(EFFORT,""),roles=roles))
     return dict(profiles=profiles,models=models,revision=revision(files,catalog),fetched=catalog.get("fetched_at",""),
-                reservedRoles=sorted(RESERVED_ROLES), undo=(home/UNDO).is_file())
+                reservedRoles=sorted(RESERVED_ROLES))
 
 
 def plan(files, current, draft, overwrite, catalog):
@@ -336,7 +357,7 @@ def plan(files, current, draft, overwrite, catalog):
     check(type(draft["limit"]) is int and draft["limit"]>0, "Choose a positive whole number of subagents.")
     levels = {m["id"]:m["efforts"] for m in current["models"]}
     def validate(slug, effort):
-        check(slug in levels and effort in levels[slug], f"Unsupported model and effort combination: {slug} / {effort}.")
+        check(slug in levels and effort in levels[slug], "Unsupported model and effort combination.")
     validate(draft["model"],draft["effort"])
     generic = draft["defaultModel"] or draft["model"]
     check(generic in levels,"Unknown helper model.")
@@ -444,39 +465,67 @@ def write_one(path,before,after):
     if after is None:
         path.unlink()
         return
-    with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as handle:
-        tmp = Path(handle.name)
-        handle.write(after)
+    handle = tempfile.NamedTemporaryFile(dir=path.parent,delete=False)
+    tmp = Path(handle.name)
     try:
+        with handle:
+            handle.write(after)
+        # Capture metadata before committing so a failed stat cannot mask a successful save.
+        info = tmp.stat()
         if before is None:
             os.link(tmp,path)
         else:
             tmp.replace(path)
+        return info
     finally:
         tmp.unlink(missing_ok=True)
 
 
 def request(home, message):
+    if message["action"] not in ("save", "undo", "clearUndo"):
+        return process_request(home, message)
+    # Coordinate writers across app instances without leaving a lock file in the Codex home.
+    folder = os.open(home, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        try:
+            fcntl.flock(folder, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise EditorError("Another window is updating settings. Try again when it finishes.") from None
+        return process_request(home, message)
+    finally:
+        os.close(folder)
+
+
+def process_request(home, message):
     files = read_files(home)
     cache = home/"models_cache.json"
     try:
         catalog = json.loads(cache.read_bytes())
     except (FileNotFoundError, ValueError) as error:
-        raise ValueError("Open Codex, sign in and refresh the model picker, then try again. "
-                         "Codex Profiles needs models_cache.json in your Codex home.") from error
+        raise EditorError("Open Codex, sign in and refresh the model picker, then try again. "
+                          "Codex Profiles needs models_cache.json in your Codex home.") from error
     check(isinstance(catalog, dict) and isinstance(catalog.get("models"), list),
           "Unexpected model catalog. Refresh the model picker in Codex and try again.")
-    current = state(home, files, catalog)
+    backup = home/UNDO
+    current = state(files, catalog) | undo_status(undo_info(backup))
     action = message["action"]
     if action=="load":
         return current
     check(message.get("revision")==current["revision"],"Settings changed outside this window. Reload first.")
-    backup = home/UNDO
-    check(not backup.is_symlink(),"Invalid undo file.")
-    previous = backup.read_bytes() if backup.exists() else None
+    check(not backup.is_symlink() and (not backup.exists() or backup.is_file()), "Invalid undo file.")
+    if action == "clearUndo":
+        check(current["undo"] and message.get("undoVersion") == current["undoVersion"],
+              "The undo copy changed. Reload settings before deleting it.")
+        backup.unlink()
+        return undo_status(None)
+    previous = backup.read_bytes() if action in ("save", "undo") and current["undo"] else None
     if action=="undo":
         check(previous,"No previous edit to undo.")
-        undo = json.loads(previous)
+        try:
+            undo = json.loads(previous)
+        except ValueError:
+            raise EditorError("Couldn’t read the undo copy. Check the file or delete it in Settings.") from None
+        check(isinstance(undo, dict) and undo, "The undo copy is invalid. Check the file or delete it in Settings.")
         changes = {}
         for path, entry in undo.items():
             match = CATALOG_PATH.fullmatch(path)
@@ -517,7 +566,7 @@ def request(home, message):
             updated.pop(path,None)
         else:
             updated[path] = data
-    result = state(home,updated,catalog)
+    result = state(updated,catalog)
     check(revision(read_files(home),json.loads(cache.read_bytes()))==current["revision"],
           "Settings changed. Reload first.")
     written = []
@@ -525,13 +574,12 @@ def request(home, message):
         for path,data in changes.items():
             write_one(home/path,files.get(path),data)
             written.append(path)
-        write_one(backup,previous,journal)
+        info = write_one(backup,previous,journal)
     except BaseException:
         for path in reversed(written):
             write_one(home/path,changes[path],files.get(path))
         raise
-    result["undo"]=journal is not None
-    return result
+    return result | undo_status(info)
 
 
 if __name__=="__main__":
@@ -539,7 +587,12 @@ if __name__=="__main__":
     try:
         home=Path(os.environ.get("CODEX_HOME") or Path.home()/".codex").expanduser().resolve()
         print(json.dumps(request(home,json.load(sys.stdin))))
-    except (ValueError,OSError) as e:
+    # Only display errors we wrote. Parser and OS exceptions can include keys and private paths.
+    except EditorError as e:
         print(json.dumps({"error":str(e)}))
+    except tomllib.TOMLDecodeError:
+        print(json.dumps({"error":"Couldn’t parse the settings. Check the TOML syntax in your Codex home."}))
+    except OSError:
+        print(json.dumps({"error":"Couldn’t access the settings. Check file permissions and available disk space."}))
     except Exception:
         print(json.dumps({"error":"Unexpected profile format. Check the local TOML and model catalog."}))

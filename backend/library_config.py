@@ -6,6 +6,7 @@ import re
 import subprocess
 import tomllib
 
+from backend import EditorError
 from backend.codex_client import codex_executable
 from backend.mcp_inventory import read_servers
 from backend.skill_inventory import read_skills
@@ -13,7 +14,7 @@ from backend.skill_inventory import read_skills
 
 def require(condition, message="Unsupported Codex settings layout. No files were changed."):
     if not condition:
-        raise ValueError(message)
+        raise EditorError(message)
 
 
 def header(line):
@@ -132,7 +133,7 @@ def update_settings(data, kind, changes, records):
     try:
         actual = tomllib.loads(text)
     except tomllib.TOMLDecodeError:
-        raise ValueError("Unsupported Codex settings layout. No files were changed.") from None
+        raise EditorError("Unsupported Codex settings layout. No files were changed.") from None
     require(actual == expected)
     return text.encode("utf-8")
 
@@ -147,6 +148,6 @@ def library_plan(home, data, kind, changes):
         else:
             records, issues = read_servers(executable, Path.home(), home, tomllib.loads(data.decode("utf-8")))
     except (ValueError, OSError, TypeError, AttributeError, KeyError, subprocess.SubprocessError):
-        raise ValueError("Codex could not verify the current list. Refresh and try again.") from None
+        raise EditorError("Codex could not verify the current list. Refresh and try again.") from None
     require(not issues, "Codex returned an incomplete list. Refresh before saving changes.")
     return {"config.toml": update_settings(data, kind, changes, records)}

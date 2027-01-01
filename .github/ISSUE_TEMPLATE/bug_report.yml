@@ -1,0 +1,28 @@
+name: Bug report
+description: Report a problem using sample data
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Treat this report as public.** Never attach settings, auth or undo files, logs, credentials, private instructions, or identifying screenshots.
+
+        If this may be a security issue, follow the [private reporting instructions](https://github.com/gerin98/codex-profiles/security/policy) instead.
+  - type: input
+    id: versions
+    attributes:
+      label: App and macOS versions
+      description: Include the Codex CLI version if this affects skills or MCP servers.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Use a fictional profile and sample values. Leave out personal paths and server addresses.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What did you expect and what happened?
+      description: Describe the result in your own words. Check any screenshots for private information before attaching them.
+    validations:
+      required: true

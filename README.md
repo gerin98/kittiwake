@@ -26,6 +26,8 @@ Choose **New profile**, name it `focus` and select **Create draft**. Choose **Re
 
 [Setup and updates](docs/setup.md) · [Troubleshooting](docs/setup.md#troubleshooting) · [Storage and privacy](docs/setup.md#storage-and-privacy)
 
+**Before sharing a bug report**, remove private instructions, paths and credentials. Never attach your settings or undo file. [Report a security issue privately](SECURITY.md).
+
 ## Explore the code
 
 Follow a profile save from the [web editor](web/app.js) through the [macOS WebKit bridge](macos/Main.swift) to the [Python code that updates your settings](backend/editor.py). The [development guide](docs/development.md) maps the rest of the project and explains how to run the [tests](tests/).

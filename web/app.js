@@ -192,10 +192,17 @@ function confirmReview(res) {
     `<p>${intro}</p><div class="changes">${summaries.map(esc).join('<br>')}</div>${definitions}
      <p class="file-label">File changes</p><div class="changes">${files.map(esc).join('<br>')}</div>
      ${notes.length ? '<p>'+notes.join(' ')+'</p>' : ''}
-     <p>You can undo the most recent save. A new save replaces the previous undo point.</p>`,
+     <p>${undoNotice}</p>`,
     removals.length ? 'Confirm removal'+(removals.length > 1 ? 's' : '') :
       global ? 'Apply defaults' : exists ? 'Update profile' : 'Install profile',
     () => request('save', {profile: review, overwrite: exists}))
+}
+
+const undoNotice = 'This save replaces the last undo copy. It can contain credentials and is stored unencrypted in your Codex home. You can delete it in Settings.'
+
+function syncUndo() {
+  $('undo').disabled = $('clearUndo').disabled = !state.undo
+  $('undoStatus').textContent = state.undo ? 'An undo copy is saved on this Mac.' : 'No undo copy is saved.'
 }
 
 function receive(res) {
@@ -206,11 +213,20 @@ function receive(res) {
     return
   }
   if (pending === 'preview') { confirmReview(res); return }
+  if (pending === 'clearUndo') {
+    // Keep all drafts, list selections and the current settings revision intact.
+    state.undo = res.undo
+    state.undoVersion = res.undoVersion
+    lastLibrarySave = ''
+    syncUndo()
+    notify('Undo copy deleted. Your settings are unchanged.')
+    return
+  }
   state = res
   if (pending === 'save' && pendingLibrary) {
     // A switch save updates the revision without replacing an unsaved profile or another list.
     lastLibrarySave = pendingLibrary
-    $('undo').disabled = !state.undo
+    syncUndo()
     inventories[pendingLibrary].didSave()
     notify('Saved global defaults. Restart Codex to use the changes.')
     return
@@ -220,7 +236,7 @@ function receive(res) {
     const previous = inventories[lastLibrarySave]
     lastLibrarySave = ''
     previous.invalidate()
-    $('undo').disabled = !state.undo
+    syncUndo()
     if (page === previous.id) previous.open()
     previous.element('Mark').hidden = true
     reportDirty()
@@ -739,6 +755,14 @@ function settingsPage() {
       <p>Applies immediately to Codex Profiles. Match macOS follows your system’s light and dark settings.</p>
       <div class="themes" role="group" aria-label="Appearance">${Object.entries(themes).map(appearanceOption).join('')}</div>
     </section>
+    <section>
+      <div class="row">
+        <h2>${icon('shield')}Undo and privacy</h2>
+        <button id="clearUndo" aria-haspopup="dialog" aria-describedby="undoStatus">${icon('remove')}Delete undo copy…</button>
+      </div>
+      <p id="undoStatus"></p>
+      <p>Each save keeps the previous contents of changed files in your Codex home. This copy is unencrypted and can include credentials and private instructions.</p>
+    </section>
     <section class="catalog">
       <div class="row"><h2>${icon('stack')}Models available via Codex <span class="count">${state.models.length}</span></h2>
         ${date ? '<small>Updated '+esc(date)+'</small>' : ''}</div>
@@ -831,6 +855,10 @@ function draw(scrollToTop = false) {
   document.querySelectorAll('[data-theme]').forEach(b => b.onclick = () => setTheme(b.dataset.theme))
   for (const id of Object.keys(inventories)) click(id+'Nav', () => showPage(id))
   click('back', () => showPage('editor'))
+  syncUndo()
+  click('clearUndo', () => popup('Delete the undo copy?',
+    '<p>You won’t be able to undo your last save. Your settings and unsaved drafts will stay as they are. The next save will create a new undo copy.</p>',
+    'Delete undo copy', () => request('clearUndo', {undoVersion: state.undoVersion})))
   click('new', duplicate)
   click('newSpecialist', () => specialistForm())
   click('aboutSubagents', () => showAgentHelp(false))

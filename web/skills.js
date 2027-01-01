@@ -382,7 +382,7 @@ class Inventory {
       `<p>These changes apply to Global defaults in <b>config.toml</b>. Profiles and projects can override them.</p>
        <div class="changes">${lines.map(esc).join('<br>')}</div>
        <p>${note} Restart Codex to pick up the changes.</p>
-       <p>This save replaces your previous undo point. Other drafts stay open.</p>`,
+       <p>${undoNotice} Other drafts stay open.</p>`,
       'Save changes', () => request('save', {library:this.id, changes}))
   }
 }

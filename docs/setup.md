@@ -45,7 +45,7 @@ git pull --ff-only
 
 The installer keeps the previous app in `~/Library/Application Support/Codex Profiles/Backups/`. This backup covers the app bundle. [Undo last save](profiles.md#reload-discard-and-undo) restores the most recent settings change.
 
-To uninstall, quit the app and remove `Codex Profiles.app` from `~/Applications`. Your saved settings remain available to Codex.
+To uninstall, quit the app and remove `Codex Profiles.app` from `~/Applications`. Your Codex home, including saved settings and any undo copy, stays on disk. To remove the copy, use **Settings → Delete undo copy** before uninstalling.
 
 ## Troubleshooting
 
@@ -58,7 +58,7 @@ To uninstall, quit the app and remove `Codex Profiles.app` from `~/Applications`
 
 ## Storage and privacy
 
-The paths below are relative to your Codex home.
+The app reads the files below in your Codex home. It also reads `models_cache.json` for available models. The profile editor runs locally and uses a bundled WebKit page. It shows selected settings, including specialist instructions. Save previews list the affected files without displaying the full configuration.
 
 | Location | Contents |
 | --- | --- |
@@ -69,8 +69,12 @@ The paths below are relative to your Codex home.
 | `profile-editor-catalogs/` | Model list snapshots for custom Ultra effort overrides |
 | `.profile-editor-undo.json` | Previous contents of files affected by the last save |
 
-**Keep the undo file private.** It can contain credentials from your settings. The app writes it with owner-only permissions. Its contents are Base64-encoded and unencrypted. Deleting the file discards the undo point.
+**Keep the undo file private.** The app saves previous file contents with owner-only permissions. The contents are Base64-encoded and unencrypted, so they can include credentials and private instructions. Other programs running as you can read them.
 
-Keep your Codex home outside the checkout. Exclude real configuration, credentials, caches, undo files and built apps from commits. Check screenshots and logs for private instructions or local paths before sharing.
+Choose **Codex Profiles → Settings → Delete undo copy** and confirm to discard the last undo point. Current settings and open drafts stay intact. The next save that changes files creates another copy. If the app cannot start, you can remove `.profile-editor-undo.json` from the relevant Codex home while the app is closed. Deleting the file does not remove copies in system backups.
+
+The app runs a local Python interpreter and queries the installed Codex CLI for [skills and MCP servers](skills-and-mcps.md). It checks local plugin definitions and shows selected paths and HTTP origins. The editor does not send a prompt to a model. The CLI has its own account and network behavior. Use trusted installations of both tools.
+
+Keep your Codex home outside the checkout. Exclude real configuration, credentials, caches, undo files and built apps from commits. Follow the [reporting guide](../SECURITY.md) before sharing a bug report.
 
 Appearance, specialist icons and confirmed group choices live in macOS preferences. Each Codex home has its own icons and groups. The installer records the checkout path in `~/Library/Application Support/Codex Profiles/Source.txt` for [Show Source in Finder](development.md#find-the-source).

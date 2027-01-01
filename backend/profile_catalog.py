@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import re
 
+from backend import EditorError
+
 DIRECTORY = "profile-editor-catalogs"
 CATALOG = "model_catalog_json"
 MODES = {"ultra", "persistent"}
@@ -12,7 +14,7 @@ KEY = "multi_agent_reasoning_effort"
 
 def catalog_path(name):
     if name and not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]*", name):
-        raise ValueError("Invalid catalog profile name.")
+        raise EditorError("Invalid catalog profile name.")
     return DIRECTORY + "/" + ("profile-" + name if name else "global") + ".json"
 
 
@@ -42,7 +44,7 @@ def snapshot(models, name, slug, effort):
     matches = [m for m in models if m["slug"] == slug]
     if (len(matches) != 1 or matches[0].get("visibility") != "list" or
             not ultra_default(matches[0]) or effort not in regular(matches[0])):
-        raise ValueError(f"{slug} does not support Ultra with {effort} reasoning.")
+        raise EditorError("This model does not support the selected Ultra reasoning effort.")
     items = [dict(m, **{KEY: effort}) if m["slug"] == slug else m for m in models]
     info = {"version": 1, "name": name, "model": slug, "effort": effort}
     info["checksum"] = fingerprint([items, info])
@@ -59,7 +61,7 @@ def read_pin(data, name):
             return slug, effort
     except (ValueError, TypeError, KeyError, AttributeError):
         pass
-    raise ValueError("The custom model catalog is missing, edited or managed outside Codex Profiles.")
+    raise EditorError("The custom model catalog is missing, edited or managed outside Codex Profiles.")
 
 
 def protect_shared(home, ref, owner, configs):
@@ -70,4 +72,4 @@ def protect_shared(home, ref, owner, configs):
         if filename != owner and other:
             path = home / Path(other).expanduser()
             if str(path.resolve()).casefold() == target:
-                raise ValueError(f"{filename} also uses this catalog. No files changed.")
+                raise EditorError(f"{filename} also uses this catalog. No files changed.")

@@ -90,4 +90,4 @@ Colors adapt to the theme. Profiles that share a definition file share its icon.
 - **Reload settings** rereads profiles, specialist files and the model cache. It asks before discarding drafts across pages and refreshes skills and MCPs when you open them. The undo point stays intact.
 - **Undo last save** asks before restoring every file affected by the latest save. It can remove a new profile or bring back a deleted specialist. Undo stops if an affected file changed after the save.
 
-There’s one [undo point](setup.md#storage-and-privacy) across profiles, specialists, skills and MCP servers. It survives a restart. The next save replaces it, and using Undo clears it.
+There’s one [undo point](setup.md#storage-and-privacy) across profiles, specialists, skills and MCP servers. It survives a restart. The next save replaces it, and using Undo clears it. To discard the copy without restoring old settings, choose **Codex Profiles → Settings → Delete undo copy** and confirm.

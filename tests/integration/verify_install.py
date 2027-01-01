@@ -37,7 +37,7 @@ def verify(home):
     assert (support/"Source.txt").read_text() == str(ROOT)
     resources = dest/"Contents/Resources"
     # Show Source in Finder falls back to a copy of the checkout inside the bundle.
-    for pattern in ("README.md", "build", "install", "macos/*.swift", "macos/Info.plist", "macos/icon.py",
+    for pattern in ("README.md", "SECURITY.md", "build", "install", "macos/*.swift", "macos/Info.plist", "macos/icon.py",
                     "backend/*.py", "web/*.html", "web/*.js", "web/*.css", "tests/**/*.py", "tests/*.cjs",
                     "docs/*.md", "docs/images/*.png"):
         for source in ROOT.glob(pattern):
@@ -53,6 +53,13 @@ def verify(home):
     run(binary, "--check")
     run(binary, "--check-ui")
     assert list(codex.iterdir()) == [cache] and cache.read_text() == catalog
+    # With an existing undo copy the native UI check opens the confirmation and cancels it.
+    backup = codex/".profile-editor-undo.json"
+    sample = b'{"config.toml":{"before":"c2FtcGxl","after":null}}'
+    backup.write_bytes(sample)
+    run(binary, "--check-ui")
+    assert backup.read_bytes() == sample
+    backup.unlink()
 
     before = bundle_files(dest)
     run("./install", "--no-launch", ok=False)

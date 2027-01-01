@@ -6,7 +6,7 @@ import tomllib
 import unittest
 from unittest.mock import patch
 
-from backend.editor import request
+from backend.editor import UNDO, request
 
 
 def model(slug, efforts, default):
@@ -72,6 +72,88 @@ class FirstInstallTests(unittest.TestCase):
         self.assertIn(global_profile["effort"], ("low", "medium"))
         self.save_and_undo(state, dict(global_profile, limit=8), self.config)
         self.assertEqual(self.config.read_bytes(), b"")
+
+    def test_clear_undo_removes_only_the_confirmed_copy_without_reading_it(self):
+        state = self.load()
+        draft = dict(state["profiles"][0], limit=7)
+        saved = request(self.home, dict(action="save", profile=draft, revision=state["revision"]))
+        backup = self.home / UNDO
+        before = self.files()
+        before.pop(backup)
+        read = Path.read_bytes
+
+        def read_settings(path):
+            self.assertNotEqual(path, backup, "Only save and restore need the undo contents")
+            return read(path)
+
+        with patch.object(Path, "read_bytes", read_settings):
+            self.assertEqual(self.load()["undoVersion"], saved["undoVersion"])
+            preview = request(self.home, dict(action="preview", profile=dict(draft, limit=9),
+                                             overwrite=True, revision=saved["revision"]))
+            self.assertEqual(preview, {"files": ["config.toml"], "removed": []})
+            result = request(self.home, dict(action="clearUndo", revision=saved["revision"],
+                                            undoVersion=saved["undoVersion"]))
+        self.assertEqual(result, {"undo": False, "undoVersion": None})
+        self.assertEqual(self.files(), before)
+        self.assertFalse(self.load()["undo"])
+        self.assertEqual(self.load()["revision"], saved["revision"])
+
+    def test_clear_undo_rejects_missing_confirmation_stale_state_and_replaced_files(self):
+        backup = self.home / UNDO
+        backup.write_bytes(b"old copy")
+        state = self.load()
+        message = dict(action="clearUndo", revision=state["revision"], undoVersion=state["undoVersion"])
+        for changed in (dict(undoVersion=None), dict(revision="outdated")):
+            with self.assertRaises(ValueError):
+                request(self.home, message | changed)
+            self.assertEqual(backup.read_bytes(), b"old copy")
+        other = self.home / "new-copy"
+        other.write_bytes(b"new copy")
+        other.replace(backup)
+        with self.assertRaises(ValueError):
+            request(self.home, message)
+        self.assertEqual(backup.read_bytes(), b"new copy")
+        backup.unlink()
+        backup.symlink_to(self.cache)
+        original = self.cache.read_bytes()
+        self.assertFalse(self.load()["undo"])
+        with self.assertRaises(ValueError):
+            request(self.home, message)
+        self.assertTrue(backup.is_symlink())
+        self.assertEqual(self.cache.read_bytes(), original)
+
+    def test_second_window_cannot_write_between_confirmation_check_and_deletion(self):
+        state = self.load()
+        first = dict(state["profiles"][0], limit=7)
+        saved = request(self.home, dict(action="save", profile=first, revision=state["revision"]))
+        undo = dict(revision=saved["revision"], undoVersion=saved["undoVersion"])
+        edit = dict(action="save", revision=saved["revision"], overwrite=True, profile=dict(first, limit=9))
+        unlink = Path.unlink
+
+        def during_delete(path):
+            self.assertEqual(path, self.home / UNDO)
+            for message in (edit, dict(undo, action="undo"), dict(undo, action="clearUndo")):
+                with self.assertRaisesRegex(ValueError, "Another window"):
+                    request(self.home, message)
+            unlink(path)
+
+        with patch.object(Path, "unlink", during_delete):
+            request(self.home, dict(undo, action="clearUndo"))
+        self.assertFalse((self.home / UNDO).exists())
+        self.assertEqual(self.load()["profiles"][0]["limit"], 7)
+        # The lock ends with the request, and a later save creates a fresh undo copy.
+        updated = request(self.home, edit)
+        self.assertTrue(updated["undo"])
+        self.assertEqual(updated["undoVersion"], self.load()["undoVersion"])
+
+    def test_replacing_an_undo_copy_reports_the_new_version_on_save(self):
+        state = self.load()
+        first = dict(state["profiles"][0], limit=7)
+        saved = request(self.home, dict(action="save", profile=first, revision=state["revision"]))
+        updated = request(self.home, dict(action="save", revision=saved["revision"],
+                                          overwrite=True, profile=dict(first, limit=9)))
+        self.assertNotEqual(updated["undoVersion"], saved["undoVersion"])
+        self.assertEqual(updated["undoVersion"], self.load()["undoVersion"])
 
     def test_first_named_profile_does_not_create_global_settings(self):
         state = self.load()
