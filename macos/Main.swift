@@ -623,6 +623,18 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         const get = id => document.getElementById(id);
         const chosenTheme = () => document.querySelector('[data-theme][aria-pressed="true"]')?.dataset.theme;
         const selected = window.initialTheme;
+        if (get('deleteProfile')) return {error:"Global defaults must not be deletable."};
+        if (data.profiles.length > 1) {
+          document.querySelector('nav [data-index="1"]').click();
+          if (!visible(get('deleteProfile'))) return {error:"Missing profile deletion control."};
+          const name = data.profiles[1].name;
+          window.confirmProfileDeletion(name, [name + '.config.toml']);
+          if (!get('modal').open || get('go').textContent !== 'Delete profile'
+            || !get('modal').textContent.includes(name + '.config.toml') || document.activeElement !== get('cancel'))
+            return {error:"Profile deletion must show the file and focus Cancel."};
+          get('cancel').click();
+          document.querySelector('nav [data-index="0"]').click();
+        }
         get('plus').click();
         const limit = get('limit').value;
         get('reload').click();
