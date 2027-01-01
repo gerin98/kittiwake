@@ -37,10 +37,10 @@ copy_sources() {
 cp LICENSE README.md SECURITY.md build install "$resources/"
 copy_sources macos Main.swift Updates.swift Info.plist icon.swift sparkle.zsh
 copy_sources web index.html icons.js app.js skills.js styles.css kittiwake.svg
-copy_sources backend __init__.py editor.py profile_catalog.py codex_client.py skill_inventory.py \
+copy_sources backend __init__.py editor.py delegation.py profile_catalog.py codex_client.py skill_inventory.py \
   mcp_inventory.py mcp_details.py plugin_inventory.py library_config.py
 copy_sources tests __init__.py test_editor.py test_first_install.py test_modes.py test_specialists.py \
-  test_removals.py test_skills.py test_mcp_inventory.py test_mcp_locations.py test_plugins.py test_library_config.py test_ui.cjs
+  test_removals.py test_delegation.py test_skills.py test_mcp_inventory.py test_mcp_locations.py test_plugins.py test_library_config.py test_ui.cjs
 copy_sources tests/integration __init__.py smoke_profiles.py smoke_inventory.py verify_install.py
 copy_sources docs setup.md profiles.md skills-and-mcps.md development.md
 copy_sources docs/images kittiwake.png kittiwake-dark.png

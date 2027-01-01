@@ -15,7 +15,7 @@ import tomllib
 # The app runs scripts with -I, so add the root containing the backend package.
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from backend import EditorError
+from backend import EditorError, delegation
 from backend.library_config import library_plan
 from backend.profile_catalog import (CATALOG, DIRECTORY, catalog_path, fingerprint, read_pin,
                                      protect_shared, regular, snapshot, ultra_default)
@@ -75,6 +75,9 @@ def read_files(home):
             check(not path.is_symlink() and not path.parent.is_symlink(), f"Cannot safely edit symlinked {path.name}.")
             check(path.is_file(), "A settings path is not a regular file. Check your Codex home.")
             files[rel] = path.read_bytes()
+    instructions = home / delegation.PATH
+    if not instructions.is_symlink() and instructions.is_file():
+        files[delegation.PATH] = instructions.read_bytes()
     return files
 
 
@@ -201,7 +204,7 @@ def new_role(files, name, role, existing):
     path = special_path(name, key)
     check(not any(p.casefold() == path.casefold() for p in files), f"{path} already exists. Pick another name.")
     for config, raw in files.items():
-        if "/" in config or (name and config not in ("config.toml", filename(name))):
+        if config == delegation.PATH or "/" in config or (name and config not in ("config.toml", filename(name))):
             continue
         check(all(k.casefold() != key.casefold() for k in doc(raw).get("agents",{})),
               f"{key} is already configured in {config}. Pick another name.")
@@ -247,7 +250,7 @@ def catalog_info(files, cfg, name, lead, catalog):
 
 def check_references(home, files, changes):
     effective = files | changes
-    configs = {k:doc(v) for k,v in effective.items() if "/" not in k and v is not None}
+    configs = {k:doc(v) for k,v in effective.items() if k != delegation.PATH and "/" not in k and v is not None}
     shared = {doc(v)["name"] for k,v in effective.items() if k.startswith("agents/") and v is not None}
     for rel in changes:
         match = CATALOG_PATH.fullmatch(rel)
@@ -322,7 +325,7 @@ def state(files, catalog):
     check(models,"No visible models. Open Codex and refresh the model picker first.")
     # Treat missing global settings as a draft. The revision and Undo must still
     # distinguish an absent config from an existing, zero-byte config.
-    configs = {"config.toml": b""} | {k: v for k, v in files.items() if "/" not in k}
+    configs = {"config.toml": b""} | {k: v for k, v in files.items() if k != delegation.PATH and "/" not in k}
     root = doc(configs["config.toml"])
     role_files = {}
     for path, data in files.items():
@@ -344,6 +347,9 @@ def state(files, catalog):
                          catalog=catalog_source,catalogModel=saved_model,catalogEffort=pin,catalogStale=stale,
                          ultraEffort=pin if effort == "ultra" and saved_model==lead else "",
                          defaultModel=agents.get(DEFAULT,""),defaultEffort=agents.get(EFFORT,""),roles=roles))
+    profiles[0]["autoDelegate"] = delegation.enabled(files)
+    if profiles[0]["autoDelegate"]:
+        profiles[0]["delegationStale"] = delegation.section(files) not in files[delegation.PATH]
     return dict(profiles=profiles,models=models,revision=revision(files,catalog),fetched=catalog.get("fetched_at",""),
                 reservedRoles=sorted(RESERVED_ROLES))
 
@@ -384,7 +390,11 @@ def plan(files, current, draft, overwrite, catalog):
           "Specialist list changed. Reload first.")
     # Adding or removing a role must not pin inherited defaults or refresh a catalog.
     role_change = any(r.get("new") is True or r.get("remove") is True for r in draft["roles"])
-    keep_settings = name in existing and role_change and all(
+    active = draft.get("autoDelegate", base["autoDelegate"])
+    check(type(active) is bool, "Invalid automatic delegation setting.")
+    toggle = not name and active != base["autoDelegate"]
+    refreshing = not name and base.get("delegationStale") and draft.get("refreshDelegation")
+    keep_settings = name in existing and (role_change or toggle or refreshing) and all(
         draft.get(k) == original.get(k) for k in ("model","effort","ultraEffort","limit","defaultModel","defaultEffort"))
     changes = {}
     edits = {"model":draft["model"],REASON:draft["effort"]}
@@ -455,6 +465,8 @@ def plan(files, current, draft, overwrite, catalog):
         changes[source] = None
     if not keep_settings and catalog_source == "managed" and not pin:
         changes[ref] = None
+    if not name and (active or toggle):
+        changes[delegation.PATH] = delegation.update(files | changes, active)
     return {k:v for k,v in changes.items() if files.get(k)!=v}
 
 
@@ -530,7 +542,7 @@ def process_request(home, message):
         for path, entry in undo.items():
             match = CATALOG_PATH.fullmatch(path)
             role_path = ROLE_PATH.fullmatch(path)
-            check((path in files or ((match or role_path) and entry["before"] is not None))
+            check((path in files or ((match or role_path or path == delegation.PATH) and entry["before"] is not None))
                   and digest(files.get(path))==entry["after"],"Files changed since installation. Undo stopped.")
             changes[path] = base64.b64decode(entry["before"], validate=True) if entry["before"] is not None else None
             if role_path and path not in files:
@@ -547,9 +559,16 @@ def process_request(home, message):
             changes = library_plan(home, files.get("config.toml", b""), message["library"], message.get("changes"))
         else:
             changes = plan(files, current, message["profile"], message.get("overwrite"), catalog)
+        if delegation.PATH in changes:
+            path = home / delegation.PATH
+            check(not path.is_symlink() and (not path.exists() or path.is_file()),
+                  "Cannot safely edit a symlink or non-regular AGENTS.md.")
         check_references(home, files, changes)
         if action=="preview":
-            return {"files":list(changes), "removed":[k for k,v in changes.items() if v is None]}
+            preview = {"files":list(changes), "removed":[k for k,v in changes.items() if v is None]}
+            if delegation.PATH in changes and delegation.START in (changes[delegation.PATH] or b""):
+                preview["delegation"] = delegation.section(files | changes).decode()
+            return preview
         if not changes:
             return current
         journal = json.dumps({p:{"before":base64.b64encode(files[p]).decode() if p in files else None,

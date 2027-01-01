@@ -183,13 +183,18 @@ function confirmReview(res) {
   const definitions = additions.map(role => `<details class="definition">
     <summary>${badgeHTML(roleBadge(role))}${esc(role.name)} · ${global ? 'All profiles' : esc(title(review.name))+' only'}</summary>
     <p>${esc(role.description)}</p>${extraSettings(role)}<pre>${esc(role.instructions)}</pre></details>`).join('')
-  if (additions.length) notes.push('Ask for a specialist by name in a new session. Your AGENTS.md delegation rules stay unchanged.')
-  if (removals.length) {
-    if (global) notes.push('Profiles with their own copies keep them.')
-    if (!additions.length) notes.push('Your AGENTS.md delegation rules stay unchanged.')
+  if (res.files.includes('AGENTS.md')) {
+    notes.push(res.delegation
+      ? 'Kittiwake will update automatic delegation for all profiles. Subagents use additional tokens.'
+      : 'Kittiwake will remove its delegation section. Other instructions still apply.')
+  } else if (additions.length || removals.length) {
+    notes.push('Your AGENTS.md rules stay unchanged.')
   }
+  if (removals.length && global) notes.push('Profiles with their own copies keep them.')
+  const delegation = res.delegation ? `<details class="definition"><summary>Generated AGENTS.md section</summary>
+    <pre>${esc(res.delegation)}</pre></details>` : ''
   popup(global ? 'Apply global defaults?' : (exists ? 'Update ' : 'Install ')+title(review.name)+'?',
-    `<p>${intro}</p><div class="changes">${summaries.map(esc).join('<br>')}</div>${definitions}
+    `<p>${intro}</p><div class="changes">${summaries.map(esc).join('<br>')}</div>${definitions}${delegation}
      <p class="file-label">File changes</p><div class="changes">${files.map(esc).join('<br>')}</div>
      ${notes.length ? '<p>'+notes.join(' ')+'</p>' : ''}
      <p>${undoNotice}</p>`,
@@ -278,6 +283,8 @@ function duplicate() {
         delete role.source
       }
     }
+    delete p.autoDelegate
+    delete p.delegationStale
     p.name = v
     page = 'editor'
     draw(true)
@@ -726,6 +733,10 @@ function helperControls() {
     </h2>
       <button id="newSpecialist" class="plain" aria-haspopup="dialog" aria-controls="modal">${icon('add')}New specialist</button></div>
     <p class="section-description">Specialists are reusable roles with instructions and optional model and effort settings.</p>
+    ${p.name ? '' : `<label class="delegation"><input id="autoDelegate" type="checkbox" ${p.autoDelegate ? 'checked' : ''}
+      aria-describedby="delegationHint">Automatically delegate to specialists</label>
+      <p class="hint" id="delegationHint">Keep shared roles in AGENTS.md up to date for all profiles. Private roles stay in their profile. Subagents use additional tokens.</p>
+      ${p.delegationStale ? `<p class="hint" id="delegationNotice" ${p.autoDelegate ? '' : 'hidden'}>Shared roles have changed. <button class="plain" id="refreshDelegation">Review AGENTS.md update</button></p>` : ''}`}
     ${list ? '<div class="grid head"><span>Role</span><span>Model</span><span>Reasoning effort</span></div>'+list :
       '<p class="hint">No specialists yet. Choose New specialist to add one.</p>'}
   </section>`
@@ -877,9 +888,15 @@ function draw(scrollToTop = false) {
       'Discard and reload', reload)
     else reload()
   })
-  function preview(global) {
+  if ($('autoDelegate')) $('autoDelegate').onchange = event => {
+    p.autoDelegate = event.target.checked
+    if ($('delegationNotice')) $('delegationNotice').hidden = !p.autoDelegate
+    syncActions($('limit').getAttribute('aria-invalid') !== 'true')
+  }
+  function preview(global, refreshDelegation = false) {
     target = global ? '' : p.name
     review = {...p, name: target}
+    if (refreshDelegation) review.refreshDelegation = true
     if (global) review.roles = p.roles.filter(sharedRole)
     if (global && p.effort === 'ultra' && !p.ultraEffort && p.catalog !== 'external') {
       review.ultraEffort = ultraSettings(p).inherited || ''
@@ -887,6 +904,7 @@ function draw(scrollToTop = false) {
     request('preview', {profile: review, overwrite: global || !fresh})
   }
   click('save', () => preview(false))
+  click('refreshDelegation', () => preview(false, true))
   click('refreshCatalog', () => preview(false))
   click('apply', () => preview(true))
   click('undo', () => popup('Undo last save?',

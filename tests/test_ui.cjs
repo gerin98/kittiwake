@@ -1,5 +1,5 @@
 // Exercise the app script, native message contract and Python backend in a disposable home.
-const {readFileSync, mkdtempSync, rmSync, existsSync} = require('node:fs')
+const {readFileSync, writeFileSync, mkdtempSync, rmSync, existsSync} = require('node:fs')
 const {execFileSync} = require('node:child_process')
 const {tmpdir} = require('node:os')
 const {join} = require('node:path')
@@ -99,6 +99,46 @@ assert.match(els.app.text,/Global defaults/)
 assert.match(els.app.text,/Code explorer/)
 assert.equal(els.settings.hidden,true)
 assertHeader(false,false)
+// Delegation uses the normal review and Undo workflow.
+{
+  assert.equal(api.get().autoDelegate, false)
+  els.autoDelegate.onchange({target:{checked:true}})
+  assertHeader(true,false)
+  els.save.onclick()
+  api.receive(call(messages.at(-1)))
+  assert.match(els.modal.text,/Write AGENTS\.md/)
+  assert.match(els.modal.text,/Generated AGENTS\.md section/)
+  assert.equal(existsSync(join(home,'AGENTS.md')),false)
+  els.go.onclick()
+  api.receive(call(messages.at(-1)))
+  assert.equal(api.get().autoDelegate,true)
+  assert.match(readFileSync(join(home,'AGENTS.md'),'utf8'),/code_explorer/)
+  els.undo.onclick()
+  els.go.onclick()
+  api.receive(call(messages.at(-1)))
+  assert.equal(api.get().autoDelegate,false)
+  assert.equal(existsSync(join(home,'AGENTS.md')),false)
+}
+// Reloading an external description edit offers a reviewed refresh.
+{
+  const guide = join(home,'AGENTS.md')
+  writeFileSync(guide,'<!-- Kittiwake:delegation:start -->\nOutdated\n<!-- Kittiwake:delegation:end -->\n')
+  els.reload.onclick()
+  api.receive(call(messages.at(-1)))
+  assert.equal(api.get().delegationStale,true)
+  els.autoDelegate.onchange({target:{checked:false}})
+  assert.equal(els.delegationNotice.hidden,true)
+  els.autoDelegate.onchange({target:{checked:true}})
+  assert.equal(els.delegationNotice.hidden,false)
+  els.refreshDelegation.onclick()
+  const preview = call(messages.at(-1))
+  assert.deepEqual(preview.files,['AGENTS.md'])
+  api.receive(preview)
+  els.cancel.onclick()
+  rmSync(guide)
+  els.reload.onclick()
+  api.receive(call(messages.at(-1)))
+}
 // Reload reads the saved state. With a draft, nothing happens until the user confirms.
 {
   const saved = structuredClone(api.get())
