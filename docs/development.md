@@ -28,9 +28,11 @@ The sidebar and app icon share [one SVG](../web/kittiwake.svg). The [icon genera
 
 ## Continuous integration and version tags
 
-[CI](https://github.com/gerin98/kittiwake/actions/workflows/ci.yml) runs on pushes and pull requests. It uses an Apple silicon Mac, Python 3.12, Node 22 and a checksum-verified Codex CLI. Tests use temporary settings and need no Codex account or API key. Choose **Run workflow** to retest without changing the version.
+[CI](https://github.com/gerin98/kittiwake/actions/workflows/ci.yml) runs when you open or reopen a pull request, push new commits to an open pull request, or push to `main`. To test a feature branch before opening a pull request, choose **Run workflow** and select the branch.
 
-Only pushes to `main` in `gerin98/kittiwake` start a release. Pull requests and pushes in forks run the test job with read-only repository permissions. The tests generate a temporary signing key to check Sparkle updates without using the release secret.
+Tests run on an Apple silicon Mac with Python 3.12, Node 22 and a checksum-verified Codex CLI. They use temporary settings and a temporary Sparkle signing key. No Codex account or API key is needed.
+
+Only pushes to `main` in `gerin98/kittiwake` start a release. All other runs, including those in forks, use read-only repository permissions and skip packaging and release signing.
 
 For a release, CI tests the next patch version and build number. For example, version `1.9.0` (build 16) becomes `1.9.1` (build 17). The app and its Codex client both use [Info.plist](../macos/Info.plist).
 
