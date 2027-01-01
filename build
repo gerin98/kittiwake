@@ -1,0 +1,60 @@
+#!/bin/zsh
+set -euo pipefail
+cd "$(dirname "$0")"
+root="$PWD"
+dest="$root/Codex Profiles.app"
+previous=""
+if [[ -e "$dest" || -L "$dest" ]]; then
+  previous=$(stat -f '%d:%i:%m:%c' "$dest")
+  if [[ -L "$dest" || "$(plutil -extract CFBundleIdentifier raw "$dest/Contents/Info.plist")" != "local.codexprofiles.editor" ]]; then
+    echo "Move the unexpected Codex Profiles.app out of this folder before building." >&2
+    exit 1
+  fi
+fi
+
+# Build from an explicit file list in an empty bundle, even on repeated builds.
+mkdir -p .build
+staging=$(mktemp -d "$root/.build/build.XXXXXXXX")
+trap 'rm -rf -- "$staging"' EXIT
+app="$staging/Codex Profiles.app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+(
+  cd "$staging"
+  python3 -I -B "$root/icon.py"
+  iconutil -c icns Profiles.iconset -o "$app/Contents/Resources/Profiles.icns"
+)
+cp Info.plist "$app/Contents/"
+cp editor.py profile_catalog.py codex_client.py skill_inventory.py mcp_inventory.py mcp_details.py library_config.py \
+  index.html icons.js app.js skills.js styles.css icon.py \
+  README.md Main.swift Info.plist test_editor.py test_first_install.py test_modes.py test_specialists.py test_removals.py \
+  test_skills.py test_mcp_inventory.py test_mcp_locations.py test_library_config.py test_ui.cjs smoke.py smoke_inventory.py \
+  build install verify_install.py "$app/Contents/Resources/"
+minimum=$(plutil -extract LSMinimumSystemVersion raw Info.plist)
+swiftc -target "$(uname -m)-apple-macosx$minimum" -module-cache-path .build/swiftcache \
+  -O Main.swift -o "$app/Contents/MacOS/CodexProfiles"
+codesign --force --sign - "$app"
+codesign --verify --strict --deep "$app"
+if [[ -e "$dest" || -L "$dest" ]]; then
+  if [[ -z "$previous" || -L "$dest" || "$(stat -f '%d:%i:%m:%c' "$dest")" != "$previous" ||
+        "$(plutil -extract CFBundleIdentifier raw "$dest/Contents/Info.plist")" != "local.codexprofiles.editor" ]]; then
+    echo "The destination changed during the build. Nothing was replaced." >&2
+    exit 1
+  fi
+  mv "$dest" "$staging/previous.app"
+  if [[ "$(stat -f '%d:%i' "$staging/previous.app")" != "${previous%:*:*}" ]]; then
+    trap - EXIT
+    echo "The previous item changed. It has been preserved at $staging/previous.app." >&2
+    exit 1
+  fi
+elif [[ -n "$previous" ]]; then
+  echo "The previous build moved. Rebuild to use the new location." >&2
+  exit 1
+fi
+if ! mv -n "$app" "$root/" || [[ -e "$app" ]]; then
+  if [[ -e "$staging/previous.app" ]]; then
+    trap - EXIT
+    echo "Build interrupted. The previous app remains at $staging/previous.app." >&2
+  fi
+  exit 1
+fi
+echo "Built $dest"

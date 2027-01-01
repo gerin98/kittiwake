@@ -1,0 +1,431 @@
+'use strict'
+
+// Both lists are user-wide. Each keeps its own search, staged switches and in-flight refresh.
+const sources = {
+  personal: {name:'Personal', icon:'user'},
+  plugins: {name:'Plugins', icon:'plugin'},
+  builtin: {name:'Built-in', icon:'stack'},
+  other: {name:'Other', icon:'folder'}
+}
+// These are organization preferences. The original category still controls the Codex setting.
+const mcpGroups = {
+  custom: {name:'Custom', icon:'code', hint:'Built or customized by you'},
+  installed: {name:'Installed', icon:'download', hint:'From apps, plugins and other providers'}
+}
+const mcpSources = {all:'All sources', personal:'Direct setup', plugins:'Plugins', other:'Other'}
+
+function transportType(server) {
+  if (server.transport === 'stdio') return 'Local process'
+  if (server.transport === 'streamable_http') {
+    const loopback = /^https?:\/\/(localhost|127(?:\.\d+){3}|\[::1\])(:\d+)?$/.test(server.endpoint)
+    return loopback ? 'Local HTTP' : 'HTTP'
+  }
+  return server.transport ? 'Other transport' : ''
+}
+
+class Inventory {
+  constructor(id, title, prefix, noun) {
+    Object.assign(this, {id, title, prefix, noun})
+    this.items = null
+    this.groups = id === 'mcps' ? mcpGroups : sources
+    this.source = 'all'
+    this.customKeys = new Set()
+    this.group = 'all'
+    this.query = ''
+    this.loading = false
+    this.error = ''
+    this.issues = 0
+    this.changes = new Map()
+  }
+
+  element(suffix) { return $(this.prefix+suffix) }
+  filterId(key) { return (this.id === 'skills' ? 'filter' : 'mcpFilter')+key }
+  groupFor(item) {
+    if (this.id === 'skills') return item.category
+    return this.customKeys.has(item.key) ? 'custom' : 'installed'
+  }
+  matchesSource(item) { return this.source === 'all' || this.source === item.category }
+
+  nav() {
+    return `<button id="${this.id}Nav">${icon(this.id === 'mcps' ? 'server' : 'library')}<span>${this.title}</span>
+      <b id="${this.prefix}Mark" aria-label="Unsaved changes" ${this.changes.size ? '' : 'hidden'}>•</b></button>`
+  }
+
+  html() {
+    const k = this.prefix
+    return `<main id="${this.id}" class="inventory" hidden>
+      <header class="row">
+        <div><h1>${this.title}</h1><p id="${k}Count" role="status"></p></div>
+        <div class="actions">
+          <button id="refresh${this.title}" title="Get the latest list from Codex">${icon('refresh')}Refresh</button>
+          <button id="${this.id}Back" class="library-back">${icon('back')}<span>Back to ${esc(title(p.name))}</span></button>
+        </div>
+      </header>
+      <div class="inventory-toolbar">
+        <div class="skill-tools">
+          <div id="${k}Filters" class="segments" role="group" aria-label="Filter by ${this.id === 'skills' ? 'source' : 'group'}"></div>
+          ${this.id === 'mcps' ? '<select id="mcpSource" aria-label="Filter MCP servers by source"></select>' : ''}
+          <input id="${k}Search" type="search" aria-label="Search ${this.noun}s" placeholder="Search ${this.noun}s" spellcheck="false" autocomplete="off">
+        </div>
+        <div class="library-edits row" id="${k}Edits" hidden>
+          <b id="${k}Pending" role="status"></b>
+          <div class="actions">
+            <button id="${k}Discard">Discard</button>
+            <button id="${k}Review" class="primary">Review changes</button>
+          </div>
+        </div>
+      </div>
+      <p class="inventory-warning" id="${k}Warning" role="alert" hidden></p>
+      <div id="${k}Results"></div>
+    </main>`
+  }
+
+  open() {
+    click(this.id+'Back', () => showPage('editor'))
+    click('refresh'+this.title, () => {
+      if (this.changes.size) popup('Discard changes and refresh?',
+        '<p>This will discard the pending switches on this page. Saved settings will stay unchanged.</p>',
+        'Discard and refresh', () => { this.discard(); this.refresh() })
+      else this.refresh()
+    })
+    click(this.prefix+'Discard', () => this.discard())
+    click(this.prefix+'Review', () => this.review())
+    this.element('Search').value = this.query
+    this.element('Search').oninput = event => {
+      this.query = event.target.value
+      this.renderResults()
+      $(this.id).scrollTop = 0
+    }
+    if (this.id === 'mcps') $('mcpSource').onchange = event => {
+      this.source = event.target.value
+      this.render()
+      $(this.id).scrollTop = 0
+    }
+    if (this.items === null && !this.loading) this.refresh()
+    else this.render()
+  }
+
+  discard() {
+    this.changes.clear()
+    this.renderResults()
+    reportDirty()
+  }
+
+  invalidate() {
+    this.changes.clear()
+    this.items = null
+    this.expected = null
+    this.invalidated = this.loading
+    this.error = ''
+    this.issues = 0
+  }
+
+  refresh() {
+    if (this.loading) return
+    this.loading = true
+    this.error = ''
+    if (page === this.id) this.render()
+    send({action:this.id})
+  }
+
+  receive(data) {
+    this.loading = false
+    if (this.invalidated) {
+      this.invalidated = false
+      if (page === this.id) this.refresh()
+      return
+    }
+    if (!Array.isArray(data[this.id])) {
+      this.error = (data.error || 'Codex didn’t return this list.')+(this.items ? ' Showing the previous list.' : '')
+    } else {
+      this.error = ''
+      this.items = data[this.id]
+      if (this.id === 'mcps') this.customKeys = new Set(data.customKeys || [])
+      this.issues = data.issues || 0
+      if (this.expected) {
+        const mismatches = [...this.expected].filter(([key,value]) =>
+          this.items.find(s => s.key === key)?.enabled !== value)
+        if (mismatches.length) this.error = 'Saved, but Codex reports different settings. Check for overrides and refresh.'
+        this.expected = null
+      }
+      if (!this.items.length) {
+        this.group = 'all'
+        this.source = 'all'
+        this.query = ''
+        this.element('Search').value = ''
+      } else if (this.group === 'other' && !this.items.some(s => s.category === 'other')) this.group = 'all'
+      if (this.source !== 'all' && !this.items.some(s => this.matchesSource(s))) this.source = 'all'
+    }
+    if (page === this.id) this.render()
+  }
+
+  didSave() {
+    this.expected = new Map(this.changes)
+    this.changes.clear()
+    for (const entry of this.items) {
+      if (this.expected.has(entry.key)) entry.enabled = this.expected.get(entry.key)
+    }
+    reportDirty()
+    this.refresh()
+  }
+
+  render() {
+    const list = this.items || []
+    const refresh = $('refresh'+this.title)
+    refresh.disabled = this.loading
+    refresh.innerHTML = icon('refresh')+(this.loading ? 'Refreshing…' : this.error ? 'Try again' : 'Refresh')
+    const warning = this.element('Warning')
+    warning.textContent = this.error ||
+      (this.issues ? 'This list may be incomplete. Codex reported '+this.issues+(this.issues === 1 ? ' issue.' : ' issues.')+' Refresh before making changes.' : '')
+    warning.hidden = !warning.textContent
+    this.element('Search').disabled = !list.length
+    if (this.id === 'mcps') {
+      const select = $('mcpSource')
+      select.innerHTML = Object.entries(mcpSources).filter(([key]) => key === 'all' || list.some(s => s.category === key))
+        .map(([key, label]) => `<option value="${key}">${label}</option>`).join('')
+      select.value = this.source
+      select.disabled = !list.length
+    }
+    const visible = list.filter(s => this.matchesSource(s))
+    const groups = [['all','All',visible.length]]
+    for (const [key, group] of Object.entries(this.groups)) {
+      const size = visible.filter(s => this.groupFor(s) === key).length
+      if (size || key !== 'other') groups.push([key,group.name,size])
+    }
+    this.element('Filters').innerHTML = groups.map(([key, label, n]) =>
+      `<button id="${this.filterId(key)}" aria-pressed="${this.group === key}">${label}<span>${n}</span></button>`).join('')
+    for (const [key] of groups) {
+      click(this.filterId(key), () => {
+        this.group = key
+        for (const [k] of groups) $(this.filterId(k)).setAttribute('aria-pressed', String(k === key))
+        this.renderResults()
+        $(this.id).scrollTop = 0
+      })
+    }
+    this.renderResults()
+  }
+
+  renderResults() {
+    const results = this.element('Results')
+    results.setAttribute('aria-busy', String(this.loading))
+    const size = this.changes.size
+    const count = this.element('Count')
+    const enabled = this.items?.filter(item => this.changes.get(item.key) ?? item.enabled).length
+    count.textContent = this.items === null ? 'Global defaults for Codex' :
+      enabled+' of '+this.items.length+' '+this.noun+(this.items.length === 1 ? '' : 's')+
+      (size ? ' selected' : ' enabled')+' · Global defaults'
+    count.title = 'Defaults across profiles. Named profiles and projects can override them.'
+    this.element('Edits').hidden = this.element('Mark').hidden = !size
+    this.element('Pending').textContent = size+(size === 1 ? ' pending change' : ' pending changes')
+    if (!this.items) {
+      results.innerHTML = this.loading ? '<p class="skill-empty">Reading '+this.noun+'s from Codex…</p>' : ''
+      return
+    }
+    const query = this.query.trim().toLowerCase()
+    const matches = []
+    let html = ''
+    for (const [key, group] of Object.entries(this.groups)) {
+      if (this.group !== 'all' && this.group !== key) continue
+      const rows = []
+      this.items.forEach((s, i) => {
+        if (!this.matchesSource(s) || this.groupFor(s) !== key) return
+        if (query && ![s.title, s.name, s.plugin, s.description, s.short, s.path, transportType(s), s.endpoint,
+          ...(s.locations || []).flatMap(loc => [loc.label, loc.path]),
+          s.included ? 'included with codex' : ''].some(v => v?.toLowerCase().includes(query))) return
+        rows.push(this.row(s, i))
+        matches.push(i)
+      })
+      if (rows.length) html += `<section class="skill-group" data-group="${key}">
+          <h2>${icon(group.icon)}${group.name} <span class="count">${rows.length}</span>
+            ${group.hint ? '<small>'+group.hint+'</small>' : ''}</h2>
+          ${rows.join('')}
+        </section>`
+    }
+    const noun = this.noun+'s'
+    const empty = !this.items.length ? (this.id === 'skills' ? 'Codex reported no installed skills.' : 'No MCP servers configured.') :
+      query ? 'No '+noun+' match this search.' :
+      this.source !== 'all' ? 'No MCP servers match these filters.' :
+      this.id === 'mcps' ? 'No servers in this group. Choose All and click a server’s ⓘ to change its group.' :
+      'No '+noun+' in this group.'
+    results.innerHTML = html || `<p class="skill-empty" role="status">${empty}</p>`
+    for (const i of matches) {
+      const item = this.items[i]
+      const id = this.prefix+'Switch'+i
+      click(id, () => {
+        if (!item.editable || this.loading || this.error || this.issues || working) return
+        if (this.changes.has(item.key)) this.changes.delete(item.key)
+        else this.changes.set(item.key,!item.enabled)
+        this.renderResults()
+        $(id).focus({preventScroll:true})
+        reportDirty()
+      })
+      if (this.id === 'skills') bindSkillDetails(item, i)
+      else {
+        if (!this.loading) click('mcpInfo'+i, () => showServer(item))
+        bindLocation(item, serverLocations(item)[0], 'Row'+i)
+      }
+    }
+  }
+
+  row(s, i) {
+    const isSkill = this.id === 'skills'
+    const label = isSkill ? s.title : s.name
+    const changed = this.changes.has(s.key)
+    const on = this.changes.get(s.key) ?? s.enabled
+    const source = s.plugin ? `<span class="skill-plugin">${icon('plugin')}${esc(s.plugin)}</span>` : ''
+    const summary = isSkill ? s.short : s.description
+    const transport = isSkill ? '' : transportType(s)+(s.required ? ' · Required at startup' : '')
+    const readOnly = !s.editable
+    const tip = readOnly ? 'Managed outside these settings' : (on ? 'Disable ' : 'Enable ')+label
+    return `<article class="inventory-row ${this.prefix}-row${changed ? ' edited' : ''}">
+      <div class="item-content">
+        <div class="skill-heading">
+          <button id="${this.prefix}Info${i}" class="plain" aria-haspopup="dialog" title="About ${esc(s.name)}"
+            ${!isSkill && this.loading ? 'disabled' : ''}>${esc(label)}${icon('info')}</button>
+          ${s.name === label ? '' : '<code>'+esc(s.name)+'</code>'}
+          ${transport ? '<span class="mcp-transport">'+esc(transport)+'</span>' : ''}
+          ${on ? '' : '<span class="disabled-tag">Disabled</span>'}
+          ${readOnly ? '<span class="disabled-tag">Managed</span>' : ''}
+        </div>
+        ${summary ? '<p>'+esc(summary)+'</p>' : ''}
+        ${isSkill && s.category === 'personal' && s.path ? skillPath(s,i) : ''}
+        ${isSkill ? '' : locationLine(s, serverLocations(s)[0], 'Row'+i, true)}
+      </div>
+      ${source ? '<div class="item-source">'+source+(s.included ? '<small>Included with Codex</small>' : '')+'</div>' : ''}
+      <button id="${this.prefix}Switch${i}" class="item-switch" role="switch"
+        aria-checked="${on}" aria-label="${esc(s.name)}" title="${esc(tip)}"
+        ${readOnly || this.loading || this.error || this.issues ? 'disabled' : ''}></button>
+    </article>`
+  }
+
+  canGroup(item) {
+    // A failed plugin lookup gives a temporary “Other” identity. Never save a choice for it.
+    return this.id === 'mcps' && !this.loading && this.items?.includes(item) &&
+      !(this.issues && item.category === 'other')
+  }
+
+  setMcpGroup(item, group) {
+    if (!this.canGroup(item) || !Object.hasOwn(mcpGroups, group) || group === this.groupFor(item)) return
+    send({action:'mcpGroup', key:item.key, group})
+    if (group === 'custom') this.customKeys.add(item.key)
+    else this.customKeys.delete(item.key)
+    this.render()
+    for (const key of Object.keys(mcpGroups)) {
+      $('mcpGroup'+key).setAttribute('aria-pressed', String(group === key))
+    }
+    mcpFeedback('Moved to '+mcpGroups[group].name)
+  }
+
+  review() {
+    const records = this.items.filter(item => this.changes.has(item.key))
+    if (!records.length || this.loading || this.error || this.issues) return
+    const changes = records.map(s => ({key:s.key, enabled:this.changes.get(s.key)}))
+    const lines = records.map((s,i) => (changes[i].enabled ? 'Enable ' : 'Disable ')+s.name+
+      ' · '+(s.plugin || this.groups[this.groupFor(s)].name))
+    const note = this.id === 'skills' ? 'Skill files and plugins stay installed.' :
+      'This changes server availability only. Commands, credentials and plugin settings for other tools stay intact.'
+    popup(this.id === 'skills' ? 'Update skills?' : 'Update MCP servers?',
+      `<p>These changes apply to Global defaults in <b>config.toml</b>. Profiles and projects can override them.</p>
+       <div class="changes">${lines.map(esc).join('<br>')}</div>
+       <p>${note} Restart Codex to pick up the changes.</p>
+       <p>This save replaces your previous undo point. Other drafts stay open.</p>`,
+      'Save changes', () => request('save', {library:this.id, changes}))
+  }
+}
+
+const inventories = {
+  skills: new Inventory('skills','Skills','skill','skill'),
+  mcps: new Inventory('mcps','MCPs','mcp','MCP server')
+}
+function receiveSkills(data) { inventories.skills.receive(data) }
+function receiveMcps(data) { inventories.mcps.receive(data) }
+function hasSwitchChanges() { return Object.values(inventories).some(item => item.changes.size) }
+
+function skillPath(s,i) {
+  return `<div class="skill-file">
+    <code>${esc(s.path)}</code>
+    <button class="plain" id="copySkill${i}" title="Copy path" aria-label="Copy path for ${esc(s.name)}">${icon('copy')}</button>
+    <button class="plain" id="revealSkill${i}" title="Show in Finder" aria-label="Show ${esc(s.name)} in Finder">${icon('folder')}</button>
+  </div>`
+}
+
+function bindSkillDetails(s,i) {
+  click('skillInfo'+i, () => popup(s.title, `<div class="skill-detail"><code>${esc(s.name)}</code>
+    <p>${esc(s.description || s.short || 'No description provided.')}</p></div>`, 'Done'))
+  if (s.category !== 'personal' || !s.path) return
+  click('copySkill'+i, () => {
+    send({action:'copy', text:s.path})
+    notify('Skill path copied')
+  })
+  click('revealSkill'+i, () => send({action:'revealSkill', path:s.path}))
+}
+
+function serverLocations(s) {
+  const files = s.locations || []
+  return s.endpoint ? [{label:'HTTP origin', path:s.endpoint, http:true}, ...files] : files
+}
+
+function locationLine(s, loc, id, compact = false) {
+  if (!loc) return ''
+  const copy = loc.http ? 'Copy HTTP origin' : 'Copy path'
+  const value = loc.http ? esc(loc.path) : esc(loc.path).replaceAll('/', '/<wbr>')
+  const name = esc(loc.label+' for '+s.name)
+  const label = !compact || loc.label.startsWith('Plugin') || loc.label === 'Codex settings'
+  return `<div class="mcp-location">
+    ${label ? '<b>'+esc(loc.label)+'</b>' : ''}
+    <div class="skill-file">
+      <code title="${esc(loc.path)}">${value}</code>
+      <button class="plain" id="copyMcp${id}" title="${copy}" aria-label="${copy} for ${esc(s.name)} (${esc(loc.label)})">${icon('copy')}</button>
+      ${loc.http ? '' : `<button class="plain" id="revealMcp${id}" title="Show in Finder" aria-label="Show ${name} in Finder">${icon('folder')}</button>`}
+    </div>
+  </div>`
+}
+
+function mcpFeedback(message) {
+  const status = $('mcpStatus')
+  if (status && $('modal').open) status.textContent = message
+  else notify(message)
+}
+
+function bindLocation(s, loc, id) {
+  if (!loc) return
+  click('copyMcp'+id, () => {
+    send({action:'copy', text:loc.path})
+    mcpFeedback(loc.http ? 'HTTP origin copied' : 'Path copied')
+  })
+  if (!loc.http) click('revealMcp'+id, () => send({action:'revealMcp', key:s.key, path:loc.path}))
+}
+
+function showServer(s) {
+  const list = inventories.mcps
+  const canGroup = list.canGroup(s)
+  const source = s.plugin ? 'Provided by the '+esc(s.plugin)+' plugin.' :
+    s.category === 'personal' ? 'Configured in your Codex settings.' : 'Managed outside your personal settings.'
+  const locations = serverLocations(s)
+  let note = ''
+  if (s.transport === 'streamable_http') {
+    note = s.endpoint ? 'Only the protocol, host and port are shown.' : 'No HTTP address is available to display.'
+  } else if (s.transport === 'stdio' && !s.locations?.some(loc => ['Executable','Launch script','Python module'].includes(loc.label))) {
+    note = 'The local launcher file could not be identified.'
+  }
+  popup(s.name, `<div class="skill-detail mcp-detail">
+    <p>${esc(s.description || 'Provides tools to Codex.')}</p>
+    <small>${esc(transportType(s))} · ${s.enabled ? 'Enabled' : 'Disabled'} in saved settings</small>
+    <small>${source} ${note}</small>
+    ${s.required ? '<small>This server is required at startup while enabled.</small>' : ''}
+    <div class="mcp-group-choice row">
+      <div><b>Group</b><small>${canGroup ? 'Saved in this app only' : 'Refresh MCPs to verify the source'}</small></div>
+      <div class="segments" role="group" aria-label="MCP group">
+        ${Object.entries(mcpGroups).map(([key, group]) =>
+          `<button id="mcpGroup${key}" aria-pressed="${key === list.groupFor(s)}" title="${group.hint}"
+            ${canGroup ? '' : 'disabled'}>${icon(group.icon)}${group.name}</button>`).join('')}
+      </div>
+    </div>
+    <div class="mcp-locations">${locations.map((loc,i) => locationLine(s, loc, 'Detail'+i)).join('')}</div>
+    ${s.plugin ? '<small>Turning off this server leaves its plugin and skills installed.</small>' : ''}
+    <small id="mcpStatus" role="status"></small>
+  </div>`, 'Done')
+  for (const key of Object.keys(mcpGroups)) click('mcpGroup'+key, () => list.setMcpGroup(s,key))
+  locations.forEach((loc,i) => bindLocation(s, loc, 'Detail'+i))
+  $('go').focus({preventScroll:true})
+}

@@ -1,0 +1,545 @@
+"""Local, allow-listed Codex profile editor. Only the fields in state() enter the web view."""
+import base64
+import copy
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import tempfile
+import tomllib
+
+# The native application runs Python in isolated mode.
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from profile_catalog import (CATALOG, DIRECTORY, catalog_path, fingerprint, read_pin, protect_shared, regular,
+                             snapshot, ultra_default)
+from library_config import library_plan
+
+IDENT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*")
+CATALOG_PATH = re.compile(rf"{DIRECTORY}/(?:global|profile-({IDENT.pattern}))\.json")
+ROLE_PATH = re.compile(rf"agents/[^/\x00]+\.toml|profile-editor-roles/({IDENT.pattern})/({IDENT.pattern})\.toml")
+UNDO = ".profile-editor-undo.json"
+LIMIT = "max_concurrent_threads_per_session"
+DEFAULT = "default_subagent_model"
+EFFORT = "default_subagent_reasoning_effort"
+REASON = "model_reasoning_effort"
+RESERVED_ROLES = {"default", "worker", "explorer", "enabled", "max_threads", "max_depth",
+                  "job_max_runtime_seconds", "interrupt_message", LIMIT, DEFAULT, EFFORT}
+ROLE_FIELDS = {"name", "description", "developer_instructions", "model", REASON}
+TEMPLATE_FIELDS = {"features", "skills", "model_verbosity", "model_reasoning_summary", "nickname_candidates"}
+
+
+def check(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def doc(data):
+    return tomllib.loads(data.decode("utf-8"))
+
+
+def filename(name):
+    check(name == "" or IDENT.fullmatch(name), "Use letters, digits, underscores or hyphens for the profile name.")
+    return name + ".config.toml" if name else "config.toml"
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest() if data is not None else None
+
+
+def literal(value):
+    if isinstance(value, dict):
+        return "{ " + ", ".join(f"{literal(k)} = {literal(v)}" for k,v in value.items()) + " }"
+    if isinstance(value, list):
+        return "[" + ", ".join(literal(v) for v in value) + "]"
+    check(isinstance(value, (str, int, float, bool)), "This template contains an unsupported TOML value.")
+    # JSON quoted strings are valid TOML if non-BMP characters stay in UTF-8.
+    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
+
+
+def read_files(home):
+    files = {}
+    for sub in ("agents", "profile-editor-roles", DIRECTORY):
+        check(not (home / sub).is_symlink(), "Cannot safely edit symlinked profile directories.")
+    for pattern in ("config.toml", "*.config.toml", "agents/*.toml", "profile-editor-roles/*/*.toml",
+                    DIRECTORY + "/*.json"):
+        for path in sorted(home.glob(pattern)):
+            rel = str(path.relative_to(home))
+            if pattern.startswith(DIRECTORY) and not CATALOG_PATH.fullmatch(rel):
+                continue
+            check(not path.is_symlink() and not path.parent.is_symlink(), f"Cannot safely edit symlinked {path.name}.")
+            files[rel] = path.read_bytes()
+    return files
+
+
+def revision(files, catalog):
+    # A refresh with identical model definitions does not invalidate an open draft.
+    return fingerprint([{p:digest(b) for p,b in files.items()}, fingerprint(catalog["models"])])
+
+
+def patch(data, section, edits):
+    """Change simple table keys and verify semantic equivalence of all unrelated fields."""
+    expected = copy.deepcopy(doc(data))
+    table = expected
+    for part in section.split(".") if section else ():
+        table = table.setdefault(part, {})
+    lines = data.decode().splitlines(keepends=True)
+    headers = [(i, re.sub(r"\s+", "", line.split("#",1)[0])) for i,line in enumerate(lines)
+               if line.lstrip().startswith("[")]
+    start = 0
+    if section:
+        start = next((i+1 for i, title in headers if title == "["+section+"]"), None)
+        if start is None:
+            if not any(value is not None for value in edits.values()):
+                return data
+            lines.append(("\n" if not lines or lines[-1].endswith("\n") else "\n\n")+f"[{section}]\n")
+            start = len(lines)
+    stop = next((i for i,_ in headers if i >= start),len(lines))
+    additions = []
+    for key, value in edits.items():
+        if table.get(key) == value:
+            continue
+        if value is None:
+            table.pop(key, None)
+        else:
+            table[key] = value
+        rx = re.compile(r"^([ \t]*"+re.escape(key)+r"""[ \t]*=[ \t]*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[0-9_]+)([ \t]*(?:#[^\r\n]*)?\r?\n?)$""")
+        for i in range(start, stop):
+            m = rx.match(lines[i])
+            if m:
+                lines[i] = "" if value is None else m[1]+literal(value)+m[2]
+                break
+        else:
+            if value is not None:
+                additions.append(f"{key} = {literal(value)}\n")
+    if additions:
+        lines[start:start] = additions
+    result = "".join(lines).encode()
+    check(doc(result) == expected, "Unsupported TOML formatting. No files were changed.")
+    return result
+
+
+def special_path(name, role):
+    return f"profile-editor-roles/{name}/{role}.toml" if name else f"agents/{role}.toml"
+
+
+def remove_registration(data, key, source):
+    """Remove a registered profile table, leaving all other TOML and nearby comments alone."""
+    expected = doc(data)
+    section = expected.get("agents", {}).get(key)
+    check(isinstance(section, dict) and section.get("config_file") == source,
+          "The specialist registration has changed. Reload first.")
+    del expected["agents"][key]
+    lines = data.decode("utf-8").splitlines(keepends=True)
+    header = "[agents." + key + "]"
+    matches = [i for i,line in enumerate(lines) if re.sub(r"\s+", "", line.split("#",1)[0]) == header]
+    check(len(matches) == 1, "Cannot safely remove this specialist from the current TOML layout.")
+    start = matches[0]
+    stop = next((i for i in range(start+1,len(lines)) if lines[i].lstrip().startswith("[")),len(lines))
+    while stop > start+1 and (not lines[stop-1].strip() or lines[stop-1].lstrip().startswith("#")):
+        stop -= 1
+    if start and not lines[start-1].strip():
+        start -= 1
+    result = "".join(lines[:start] + lines[stop:]).encode("utf-8")
+    after = doc(result)
+    if not expected["agents"] and "agents" not in after:
+        del expected["agents"]
+    check(after == expected, "Removing this specialist would also change unrelated settings.")
+    return result
+
+
+def verify_role_file(rel, data):
+    match = ROLE_PATH.fullmatch(rel)
+    check(match, "Invalid specialist path.")
+    role = doc(data)
+    name = role.get("name", match.group(2))
+    check(isinstance(name,str) and IDENT.fullmatch(name) and (not match.group(2) or name == match.group(2)),
+          "Invalid specialist definition.")
+
+
+def load_roles(files, shared, agents, name):
+    sources = shared.copy()
+    for key, settings in agents.items():
+        if not isinstance(settings, dict) or "config_file" not in settings:
+            continue
+        source = settings["config_file"]
+        if name and IDENT.fullmatch(key) and source == special_path(name, key):
+            check(source in files, f"Missing specialist definition for {key} in {filename(name)}.")
+            sources[key] = source
+        elif key in shared:
+            raise ValueError(f"External role override in {filename(name)}. Editing this setup is unsupported.")
+    roles = []
+    for key, source in sorted(sources.items()):
+        role = doc(files[source])
+        check(role.get("name", key) == key, f"The specialist name in {source} does not match {key}.")
+        roles.append(dict(name=key, source=source, instructions=role.get("developer_instructions",""),
+                          extraFields=sorted(role.keys() - ROLE_FIELDS),
+                          description=role.get("description",""), model=role.get("model",""),
+                          effort=role.get(REASON,"")))
+    return roles
+
+
+def template_role(existing, ref):
+    # Resolve a saved profile and specialist by name. Never read a path from the form.
+    profile = existing.get(ref["profile"])
+    origin = next((r for r in profile["roles"] if r["name"] == ref["name"]), None) if profile else None
+    check(origin, "The original specialist has changed. Reload before copying it.")
+    return origin
+
+
+def new_role(files, name, role, existing):
+    key = role["name"]
+    check(isinstance(key, str) and len(key) <= 64 and IDENT.fullmatch(key),
+          "Use up to 64 letters, numbers, underscores or hyphens for a specialist name.")
+    check(key.casefold() not in RESERVED_ROLES, f"{key} is a built-in agent or a reserved Codex setting.")
+    path = special_path(name, key)
+    check(not any(p.casefold() == path.casefold() for p in files), f"{path} already exists. Pick another name.")
+    for config, raw in files.items():
+        if "/" in config or (name and config not in ("config.toml", filename(name))):
+            continue
+        check(all(k.casefold() != key.casefold() for k in doc(raw).get("agents",{})),
+              f"{key} is already configured in {config}. Pick another name.")
+    for field in ("description", "instructions"):
+        value = role.get(field)
+        check(isinstance(value, str) and value.strip() and "\0" not in value,
+              f"Enter {field} for {key}.")
+    settings = {"name":key, "description":role["description"]}
+    if role["model"]:
+        settings["model"] = role["model"]
+    if role["effort"]:
+        settings[REASON] = role["effort"]
+    settings["developer_instructions"] = role["instructions"]
+    if role.get("template"):
+        origin = template_role(existing, role["template"])
+        extras = origin["extraFields"]
+        check(set(extras) <= TEMPLATE_FIELDS,
+              "This specialist has additional settings the editor cannot copy safely. Use a blank specialist.")
+        source = doc(files[origin["source"]])
+        settings.update({field: source[field] for field in extras})
+    content = "".join(f"{field} = {literal(value)}\n" for field,value in settings.items()).encode()
+    check(doc(content) == settings, f"Couldn’t encode {key}. Nothing was saved.")
+    return path, content
+
+
+def catalog_info(files, cfg, name, lead, catalog):
+    ref = cfg.get(CATALOG)
+    if not ref:
+        return "default", "", "", False
+    if ref == catalog_path(name):
+        try:
+            saved_model, effort = read_pin(files.get(ref), name)
+        except ValueError:
+            pass
+        else:
+            try:
+                stale = snapshot(catalog["models"], name, saved_model, effort) != files[ref]
+            except ValueError:
+                stale = True
+            return "managed", saved_model, effort, stale
+    return "external", "", "", False
+
+
+def check_references(home, files, changes):
+    effective = files | changes
+    configs = {k:doc(v) for k,v in effective.items() if "/" not in k and v is not None}
+    shared = {doc(v)["name"] for k,v in effective.items() if k.startswith("agents/") and v is not None}
+    for rel in changes:
+        match = CATALOG_PATH.fullmatch(rel)
+        if match:
+            name = match.group(1) or ""
+            protect_shared(home, rel, filename(name), configs)
+        if not rel.startswith(("agents/", "profile-editor-roles/")):
+            continue
+        if changes[rel] is None:
+            # A description-only [agents.name] table can still register a role in Codex.
+            # Removing a global file must leave only explicit, independent profile copies.
+            scope, local_key = ROLE_PATH.fullmatch(rel).groups()
+            removed = doc(files[rel]).get("name", local_key)
+            for config, cfg in configs.items():
+                if scope and config not in ("config.toml", filename(scope)):
+                    continue
+                registration = cfg.get("agents", {}).get(removed)
+                if registration is None:
+                    continue
+                # Undoing a private override can restore a description for a real shared role.
+                if scope and removed in shared and isinstance(registration, dict) and "config_file" not in registration:
+                    continue
+                owner = config.removesuffix(".config.toml")
+                check(not scope and config != "config.toml" and isinstance(registration, dict)
+                      and registration.get("config_file") == special_path(owner, removed),
+                      f"{removed} is also declared in {config}. Review [agents.{removed}] there before removing it.")
+        target = str((home / rel).resolve()).casefold()
+        for config, cfg in configs.items():
+            for key, settings in cfg.get("agents", {}).items():
+                if not isinstance(settings, dict) or not settings.get("config_file"):
+                    continue
+                ref = settings["config_file"]
+                if str((home / Path(ref).expanduser()).resolve()).casefold() != target:
+                    continue
+                owner = config.removesuffix(".config.toml")
+                check(changes[rel] is not None and config != "config.toml" and rel == ref == special_path(owner,key),
+                      f"{config} also uses {rel}. No files changed.")
+
+
+def state(home, files, catalog):
+    models = []
+    defaults = {}
+    for model in catalog["models"]:
+        if model.get("visibility") != "list" or not model.get("supported_reasoning_levels"):
+            continue
+        choices = regular(model)
+        if not choices:
+            continue
+        preferred = model.get("default_reasoning_level")
+        if preferred not in choices:
+            preferred = "medium" if "medium" in choices else choices[0]
+        defaults[model["slug"]] = preferred
+        models.append(dict(id=model["slug"], efforts=[e["effort"] for e in model["supported_reasoning_levels"]],
+                           defaultEffort=preferred, ultraDefault=ultra_default(model)))
+    check(models,"No visible models. Open Codex and refresh the model picker first.")
+    # Treat missing global settings as a draft. The revision and Undo must still
+    # distinguish an absent config from an existing, zero-byte config.
+    configs = {"config.toml": b""} | {k: v for k, v in files.items() if "/" not in k}
+    root = doc(configs["config.toml"])
+    role_files = {}
+    for path, data in files.items():
+        if path.startswith("agents/"):
+            key = doc(data)["name"]
+            check(IDENT.fullmatch(key) and key not in role_files, "Unsupported or duplicate specialist name.")
+            role_files[key] = path
+    profiles = []
+    for path, data in configs.items():
+        name = "" if path=="config.toml" else path.removesuffix(".config.toml")
+        filename(name)
+        cfg = doc(data)
+        agents = {**root.get("agents",{}), **cfg.get("agents",{})}
+        lead = cfg.get("model",root.get("model",models[0]["id"]))
+        effort = cfg.get(REASON,root.get(REASON,defaults.get(lead, models[0]["defaultEffort"])))
+        catalog_source, saved_model, pin, stale = catalog_info(files, cfg, name, lead, catalog)
+        roles = load_roles(files, role_files, agents, name)
+        profiles.append(dict(name=name,model=lead,effort=effort,limit=agents.get(LIMIT,4),
+                         catalog=catalog_source,catalogModel=saved_model,catalogEffort=pin,catalogStale=stale,
+                         ultraEffort=pin if effort == "ultra" and saved_model==lead else "",
+                         defaultModel=agents.get(DEFAULT,""),defaultEffort=agents.get(EFFORT,""),roles=roles))
+    return dict(profiles=profiles,models=models,revision=revision(files,catalog),fetched=catalog.get("fetched_at",""),
+                reservedRoles=sorted(RESERVED_ROLES), undo=(home/UNDO).is_file())
+
+
+def plan(files, current, draft, overwrite, catalog):
+    name = draft["name"]
+    target = filename(name)
+    existing = {p["name"]:p for p in current["profiles"]}
+    check(not any(n.casefold()==name.casefold() and n!=name for n in existing), "Name differs only in capitalization.")
+    check(target not in files or overwrite is True,"This profile already exists. Review it before replacing.")
+    check(type(draft["limit"]) is int and draft["limit"]>0, "Choose a positive whole number of subagents.")
+    levels = {m["id"]:m["efforts"] for m in current["models"]}
+    def validate(slug, effort):
+        check(slug in levels and effort in levels[slug], f"Unsupported model and effort combination: {slug} / {effort}.")
+    validate(draft["model"],draft["effort"])
+    generic = draft["defaultModel"] or draft["model"]
+    check(generic in levels,"Unknown helper model.")
+    if draft["defaultEffort"]:
+        validate(generic,draft["defaultEffort"])
+    def validate_specialist(role, inherited=False):
+        actual = role["model"] or generic
+        effort = role["effort"] or draft["defaultEffort"]
+        if inherited:
+            check(actual in levels and (not effort or effort in levels[actual]),
+                  f'The global {role["name"]} specialist would use an unsupported model or effort. '
+                  'Choose compatible subagent defaults or keep this override.')
+        check(actual in levels,"Unknown specialist model.")
+        if effort:
+            validate(actual, effort)
+    base = existing[""]
+    shared = {r["name"]:r for r in base["roles"]}
+    original = existing.get(name, base)
+    roles = {r["name"]:r for r in original["roles"]}
+    check(all(isinstance(r.get("name"), str) for r in draft["roles"]), "Enter a specialist name.")
+    names = [r["name"].casefold() for r in draft["roles"]]
+    check(len(names) == len(set(names)), "A specialist with this name already exists.")
+    check(sorted(r["name"] for r in draft["roles"] if r.get("new") is not True) == sorted(roles),
+          "Specialist list changed. Reload first.")
+    # Adding or removing a role must not pin inherited defaults or refresh a catalog.
+    role_change = any(r.get("new") is True or r.get("remove") is True for r in draft["roles"])
+    keep_settings = name in existing and role_change and all(
+        draft.get(k) == original.get(k) for k in ("model","effort","ultraEffort","limit","defaultModel","defaultEffort"))
+    changes = {}
+    edits = {"model":draft["model"],REASON:draft["effort"]}
+    pin = draft.get("ultraEffort", "")
+    catalog_source = existing.get(name, {}).get("catalog", "default")
+    ref = catalog_path(name)
+    if not keep_settings and (pin or catalog_source == "managed"):
+        check(catalog_source == "managed" or (catalog_source != "external" and base["catalog"] != "external"),
+              "This profile uses an external catalog. Its Ultra effort is managed there.")
+        check(catalog_source == "managed" or ref not in files, "An unrelated catalog already exists at this path.")
+        if pin:
+            check(draft["effort"] == "ultra", "An Ultra effort requires Ultra mode.")
+            changes[ref] = snapshot(catalog["models"], name, draft["model"], pin)
+            edits[CATALOG] = ref
+        else:
+            edits[CATALOG] = None
+    data = files.get(target, b"")
+    if not keep_settings:
+        data = patch(data, "", edits)
+    for key in ("defaultModel","defaultEffort"):
+        check(not (name and base[key] and not draft[key]),"A profile cannot clear an inherited default.")
+    if not keep_settings:
+        data = patch(data,"agents",{LIMIT:draft["limit"],DEFAULT:draft["defaultModel"] or None,
+                                   EFFORT:draft["defaultEffort"] or None})
+    removals = []
+    for r in draft["roles"]:
+        key = r["name"]
+        creating = r.get("new") is True
+        if r.get("remove") is True:
+            check(not creating and name in existing, "Only saved specialists can be removed.")
+            source = roles[key]["source"]
+            check(r.get("source") == source, "Specialist source changed. Reload before removing it.")
+            verify_role_file(source, files[source])
+            if name:
+                check(source == special_path(name, key), "Manage inherited specialists in Global defaults.")
+                if key in shared:
+                    validate_specialist(shared[key], inherited=True)
+                data = remove_registration(data, key, source)
+            else:
+                check(source.startswith("agents/"), "Invalid global specialist.")
+            removals.append(source)
+            continue
+        validate_specialist(r)
+        copying = not creating and name not in existing and r.get("template")
+        if not creating and not copying and all(r[k]==roles[key][k] for k in ("model","effort")):
+            continue
+        check(r["effort"] not in ("ultra","persistent"), "Choose a reasoning effort for the specialist.")
+        if creating:
+            role_path, content = new_role(files, name, r, existing)
+            description = r["description"]
+            register = True
+        else:
+            origin = template_role(existing, r["template"]) if copying else roles[key]
+            check(origin["name"] == key, "The override must match its original specialist.")
+            source = origin["source"]
+            description = origin["description"]
+            role_path = special_path(name,key) if name else source
+            check(source == role_path or role_path not in files, f"{role_path} already exists. Reload first.")
+            content = patch(files[source],"",{"model":r["model"] or None,REASON:r["effort"] or None})
+            register = role_path != source
+        if name and register:
+            data = patch(data,"agents."+key,{"config_file":role_path,"description":description})
+        changes[role_path] = content
+    if target in files or data:
+        changes[target] = data
+    # Detach registrations first. Undo reverses the write order.
+    for source in removals:
+        changes[source] = None
+    if not keep_settings and catalog_source == "managed" and not pin:
+        changes[ref] = None
+    return {k:v for k,v in changes.items() if files.get(k)!=v}
+
+
+def write_one(path,before,after):
+    path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+    check(not path.is_symlink() and (path.read_bytes() if path.exists() else None)==before,
+          f"{path.name} changed. Reload to avoid overwriting another edit.")
+    if after is None:
+        path.unlink()
+        return
+    with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as handle:
+        tmp = Path(handle.name)
+        handle.write(after)
+    try:
+        if before is None:
+            os.link(tmp,path)
+        else:
+            tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def request(home, message):
+    files = read_files(home)
+    cache = home/"models_cache.json"
+    try:
+        catalog = json.loads(cache.read_bytes())
+    except (FileNotFoundError, ValueError) as error:
+        raise ValueError("Open Codex, sign in and refresh the model picker, then try again. "
+                         "Codex Profiles needs models_cache.json in your Codex home.") from error
+    check(isinstance(catalog, dict) and isinstance(catalog.get("models"), list),
+          "Unexpected model catalog. Refresh the model picker in Codex and try again.")
+    current = state(home, files, catalog)
+    action = message["action"]
+    if action=="load":
+        return current
+    check(message.get("revision")==current["revision"],"Settings changed outside this window. Reload first.")
+    backup = home/UNDO
+    check(not backup.is_symlink(),"Invalid undo file.")
+    previous = backup.read_bytes() if backup.exists() else None
+    if action=="undo":
+        check(previous,"No previous edit to undo.")
+        undo = json.loads(previous)
+        changes = {}
+        for path, entry in undo.items():
+            match = CATALOG_PATH.fullmatch(path)
+            role_path = ROLE_PATH.fullmatch(path)
+            check((path in files or ((match or role_path) and entry["before"] is not None))
+                  and digest(files.get(path))==entry["after"],"Files changed since installation. Undo stopped.")
+            changes[path] = base64.b64decode(entry["before"], validate=True) if entry["before"] is not None else None
+            if role_path and path not in files:
+                verify_role_file(path, changes[path])
+            if match and changes[path] is not None:
+                name = match.group(1) or ""
+                read_pin(changes[path], name)
+        check_references(home, files, changes)
+        journal = None
+    else:
+        check(action in ("save","preview"),"Unknown action.")
+        if "library" in message:
+            check("profile" not in message, "Review profile settings separately.")
+            changes = library_plan(home, files.get("config.toml", b""), message["library"], message.get("changes"))
+        else:
+            changes = plan(files, current, message["profile"], message.get("overwrite"), catalog)
+        check_references(home, files, changes)
+        if action=="preview":
+            return {"files":list(changes), "removed":[k for k,v in changes.items() if v is None]}
+        if not changes:
+            return current
+        journal = json.dumps({p:{"before":base64.b64encode(files[p]).decode() if p in files else None,
+                                 "after":digest(data)} for p,data in changes.items()}).encode()
+    # Undo restores the model list before its reference and deletes it after the reference.
+    if action == "undo":
+        changes = dict(reversed(list(changes.items())))
+    for rel in changes:
+        for parent in Path(rel).parents:
+            check(not (home/parent).is_symlink(), "Cannot safely edit a symlinked profile folder.")
+    updated = dict(files)
+    for path,data in changes.items():
+        if data is None:
+            updated.pop(path,None)
+        else:
+            updated[path] = data
+    result = state(home,updated,catalog)
+    check(revision(read_files(home),json.loads(cache.read_bytes()))==current["revision"],
+          "Settings changed. Reload first.")
+    written = []
+    try:
+        for path,data in changes.items():
+            write_one(home/path,files.get(path),data)
+            written.append(path)
+        write_one(backup,previous,journal)
+    except BaseException:
+        for path in reversed(written):
+            write_one(home/path,changes[path],files.get(path))
+        raise
+    result["undo"]=journal is not None
+    return result
+
+
+if __name__=="__main__":
+    os.umask(0o077)
+    try:
+        home=Path(os.environ.get("CODEX_HOME") or Path.home()/".codex").expanduser().resolve()
+        print(json.dumps(request(home,json.load(sys.stdin))))
+    except (ValueError,OSError) as e:
+        print(json.dumps({"error":str(e)}))
+    except Exception:
+        print(json.dumps({"error":"Unexpected profile format. Check the local TOML and model catalog."}))

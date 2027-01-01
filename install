@@ -1,0 +1,70 @@
+#!/bin/zsh
+# Install a verified build. Keep the previous bundle outside Launch Services search paths.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"
+src="$PWD/Codex Profiles.app"
+dest="$HOME/Applications/Codex Profiles.app"
+support="$HOME/Library/Application Support/Codex Profiles"
+replace=0
+backup=""
+launch=1
+for flag in "$@"; do
+  case "$flag" in
+    --replace) replace=1 ;;
+    --no-launch) launch=0 ;;
+    *) echo "Usage: ./install [--replace] [--no-launch]" >&2; exit 2 ;;
+  esac
+done
+previous=""
+if [[ -e "$dest" || -L "$dest" ]]; then
+  if (( ! replace )); then
+    echo "Already installed. Use ./install --replace to back up and update the app."
+    exit 1
+  fi
+  previous=$(stat -f '%d:%i:%m:%c' "$dest")
+  if [[ -L "$dest" || "$(plutil -extract CFBundleIdentifier raw "$dest/Contents/Info.plist")" != "local.codexprofiles.editor" ]]; then
+    echo "The existing path is not the expected app. Nothing changed." >&2
+    exit 1
+  fi
+fi
+codesign --verify --deep --strict "$src"
+mkdir -p "$HOME/Applications"
+staging=$(mktemp -d "$HOME/Applications/.codex-profiles.XXXXXXXX")
+staged="$staging/Codex Profiles.app"
+trap 'rm -rf -- "$staging"' EXIT
+ditto "$src" "$staged"
+codesign --verify --deep --strict "$staged"
+# Exercise the signed bundle before replacement, even for a first-time Codex user.
+# The installation check must neither read nor require a real account or config.
+mkdir "$staging/check-home"
+cat > "$staging/check-home/models_cache.json" <<'JSON'
+{"models":[{"slug":"sample","visibility":"list","supported_reasoning_levels":[{"effort":"medium"}]}]}
+JSON
+CODEX_HOME="$staging/check-home" "$staged/Contents/MacOS/CodexProfiles" --check-ui
+mkdir -p "$support"
+if [[ -e "$dest" || -L "$dest" ]]; then
+  if [[ -z "$previous" || -L "$dest" || "$(stat -f '%d:%i:%m:%c' "$dest")" != "$previous" ||
+        "$(plutil -extract CFBundleIdentifier raw "$dest/Contents/Info.plist")" != "local.codexprofiles.editor" ]]; then
+    echo "The destination changed during installation. The existing app was left untouched." >&2
+    exit 1
+  fi
+  backups="$support/Backups"
+  mkdir -p "$backups"
+  backup=$(mktemp -d "$backups/previous.XXXXXXXX")
+  mv "$dest" "$backup/Codex Profiles.bundle"
+  echo "Previous build kept in $backup"
+fi
+if ! mv -n "$staged" "$HOME/Applications/" || [[ -e "$staged" ]]; then
+  if [[ -n "$backup" && ! -e "$dest" ]]; then
+    mv "$backup/Codex Profiles.bundle" "$dest"
+  fi
+  exit 1
+fi
+# Keep the checkout location local to this Mac, outside the signed app and Git.
+printf '%s' "$PWD" > "$staging/Source.txt"
+mv -f "$staging/Source.txt" "$support/Source.txt"
+echo "Installed $dest"
+if (( launch )); then
+  open "$dest"
+fi

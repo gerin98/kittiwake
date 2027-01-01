@@ -1,0 +1,111 @@
+"""Read-only Codex discovery. Keep the native app server on local stdio."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import select
+import subprocess
+import time
+
+
+def codex_env(home, executable):
+    env = os.environ.copy()
+    if home is not None:
+        env["CODEX_HOME"] = str(home)
+    # An npm launcher can use /usr/bin/env node. Finder may omit its sibling
+    # runtime and Homebrew even when we found the Codex launcher directly.
+    paths = os.get_exec_path(env)
+    folder = Path(executable).parent
+    if folder.is_absolute():
+        paths.append(str(folder))
+    paths.extend(["/opt/homebrew/bin", "/usr/local/bin"])
+    env["PATH"] = os.pathsep.join(dict.fromkeys(paths))
+    return env
+
+
+def included_plugin(plugin_id):
+    return plugin_id.partition("@")[2] in {"openai-bundled", "openai-primary-runtime"}
+
+
+def record_key(*values):
+    # The UI gets an opaque identifier. Resolve it against fresh records at save time.
+    return hashlib.sha256(json.dumps(values, ensure_ascii=True).encode()).hexdigest()
+
+
+def public_items(records):
+    return [{k:v for k,v in item.items() if not k.startswith("_")} for item in records]
+
+
+def codex_executable():
+    home = Path.home()
+    candidates = [home/".local/bin/codex", home/".codex/packages/standalone/current/bin/codex",
+                  Path("/opt/homebrew/bin/codex"), Path("/usr/local/bin/codex"),
+                  home/"Applications/Codex.app/Contents/Resources/codex",
+                  Path("/Applications/Codex.app/Contents/Resources/codex")]
+    candidates.extend(Path(folder)/"codex" for folder in os.get_exec_path() if Path(folder).is_absolute())
+    for path in candidates:
+        if path.is_file() and os.access(path, os.X_OK):
+            return path
+    raise FileNotFoundError("Codex CLI is unavailable.")
+
+
+def with_server(executable, cwd, query, timeout=10, home=None):
+    # Local, read-only queries. No TCP listener, conversation, model call or shell.
+    process = subprocess.Popen([str(executable), "app-server", "--stdio"], cwd=cwd,
+                               env=codex_env(home, executable),
+                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    deadline = time.monotonic() + timeout
+    pending = bytearray()
+
+    def send(method, params, request_id=None):
+        packet = {"method":method, "params":params}
+        if request_id is not None:
+            packet["id"] = request_id
+        process.stdin.write((json.dumps(packet) + "\n").encode())
+        process.stdin.flush()
+
+    def receive(request_id):
+        while time.monotonic() < deadline:
+            if b"\n" not in pending:
+                remaining = max(0, deadline-time.monotonic())
+                if not select.select([process.stdout], [], [], remaining)[0]:
+                    break
+                block = os.read(process.stdout.fileno(), 65536)
+                if not block:
+                    raise ValueError("Codex stopped before returning its inventory.")
+                pending.extend(block)
+                if len(pending) > 32 * 1024 * 1024:
+                    raise ValueError("Inventory exceeded the response limit.")
+                continue
+            line, _, rest = pending.partition(b"\n")
+            pending[:] = rest
+            response = json.loads(line)
+            if response.get("id") == request_id and "method" not in response:
+                if "error" in response:
+                    raise ValueError("Codex could not read the inventory.")
+                return response["result"]
+        raise TimeoutError("Codex did not respond in time.")
+
+    try:
+        send("initialize", {"clientInfo":{"name":"codex_profiles", "title":"Codex Profiles", "version":"1.7.0"}}, 1)
+        receive(1)
+        send("initialized", {})
+        seq = 1
+
+        def call(method, params):
+            nonlocal seq
+            if method not in ("skills/list", "plugin/installed", "plugin/read"):
+                raise ValueError("Unknown inventory request.")
+            seq += 1
+            send(method, params, seq)
+            return receive(seq)
+
+        return query(call)
+    finally:
+        process.stdin.close()
+        process.stdout.close()
+        try:
+            process.wait(timeout=0.5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()

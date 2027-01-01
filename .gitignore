@@ -1,0 +1,26 @@
+.build/
+*.app/
+*.bundle/
+Profiles.iconset/
+Profiles.icns
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store
+
+# Local Codex state, including credentials and reversible saves.
+.codex/
+.agents/
+.env
+.env.*
+auth.json
+config.toml
+*.config.toml
+agents/
+models_cache.json
+.profile-editor-undo.json
+profile-editor-catalogs/
+profile-editor-roles/
+*.log
+*.pem
+*.key
