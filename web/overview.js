@@ -151,12 +151,11 @@ const overview = {
     this.query = $('overviewSearch').value = ''
     this.differences = $('overviewDifferences').checked = false
     $('overviewCategory').textContent = overviewCategories[kind].name
-    const guidance = installed('').autoDelegate ? 'on' : 'off'
     const notes = {
       mcps:'These switches show which servers are enabled. Project settings can change which tools a session sees.',
       skills:'Enabled skills are available to Codex. Full instructions load when a skill is used.',
       plugins:'Disabling a plugin makes its skills and MCP servers unavailable. Their individual settings stay saved.',
-      roles:`Kittiwake’s delegation rule is ${guidance} for all profiles. Your own instructions still apply. Default means the specialist has no explicit override.`
+      roles:'New Codex sessions use the specialists available to the selected profile. Default means the specialist has no explicit override.'
     }
     $('overviewNote').innerHTML = icon('info')+'<span>'+notes[kind]+'</span>'
   },

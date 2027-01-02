@@ -54,7 +54,7 @@ The overview is read-only. It compares saved settings. Choosing either side leav
 3. Check the item name and both groups, then choose **Move to** followed by the destination. To keep the current group, choose **Cancel** or press **Escape**.
 4. Move any other tools, then choose **Done**. Each confirmed move takes effect immediately.
 
-After a move to **Custom**, the catalog list shows **Custom** in place of **Personal** or **Direct setup**. The details still show the original source. If a tool disappears from the profile editor’s current filter, choose **All** or its destination group.
+As soon as you confirm a move, the catalog list and details pane show the same group label. The details also keep the original source or plugin visible. If a tool disappears from the profile editor’s current filter, choose **All** or its destination group.
 
 Kittiwake remembers moves on this Mac for the current Codex home. Directly configured servers with the same name share a group across profiles. Moves leave files, switches, drafts and undo history untouched. Use **Edit groups** to move a tool back.
 
