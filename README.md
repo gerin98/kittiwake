@@ -15,7 +15,7 @@
   An independent macOS profile manager for Codex.
 </p>
 
-Save one profile for quick fixes and another for code reviews. Choose the models and specialists for each, then launch either with a single command.
+Save one profile for quick fixes and another for code reviews. Choose a profile in the sidebar, set up its agents and tools, then copy its launch command.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/kittiwake-dark.png">
@@ -25,8 +25,9 @@ Save one profile for quick fixes and another for code reviews. Choose the models
 - [**Profiles**](docs/profiles.md) — Choose models and reasoning effort, preview file changes and undo your last save.
 - [**Specialists**](docs/profiles.md#subagents-and-specialists) — Save reusable roles with their own instructions, models and icons. Enable [automatic delegation](docs/profiles.md#automatic-delegation) to ask Codex to use a specialist when it would help.
 - [**Context overview**](docs/skills-and-mcps.md#compare-saved-profiles) — Compare MCP servers, skills, plugins and specialists across saved profiles. Show only the differences or check which settings a profile inherits.
-- [**Skills and MCP servers**](docs/skills-and-mcps.md) — Choose tools for each profile or change global defaults. Try a [travel profile with just your flight server](docs/skills-and-mcps.md#use-only-the-flight-server-in-a-travel-profile).
+- [**Skills and MCP servers**](docs/skills-and-mcps.md) — Review skill, server and plugin switches together for a profile or for global defaults. Try a [travel profile with just your flight server](docs/skills-and-mcps.md#use-only-the-flight-server-in-a-travel-profile).
 - [**Plugins**](docs/skills-and-mcps.md#manage-installed-plugins) — Turn a plugin on or off for one profile or set the global default. Its individual skill and MCP settings stay intact.
+- [**Tool catalog**](docs/skills-and-mcps.md#browse-the-tool-catalog) — Look up sources and files or organize skills and MCP servers into groups while keeping your draft open.
 
 ## Install on macOS
 

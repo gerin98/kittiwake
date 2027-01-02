@@ -36,7 +36,7 @@ copy_sources() {
 }
 cp LICENSE README.md SECURITY.md build install "$resources/"
 copy_sources macos Main.swift Updates.swift Info.plist icon.swift sparkle.zsh
-copy_sources web index.html icons.js profile.js app.js skills.js overview.js styles.css kittiwake.svg
+copy_sources web index.html icons.js profile.js app.js skills.js overview.js catalog.js styles.css kittiwake.svg
 copy_sources backend __init__.py editor.py delegation.py profile_catalog.py codex_client.py skill_inventory.py \
   mcp_inventory.py mcp_details.py plugin_inventory.py library_config.py
 copy_sources tests __init__.py test_editor.py test_first_install.py test_modes.py test_specialists.py \

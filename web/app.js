@@ -1,9 +1,10 @@
 'use strict'
 
 const $=id=>document.getElementById(id), esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
-let state, base, p, review, timer, standardChoice, ultraChoice
-let working = false, pending = '', target = '', page = 'editor'
-let pendingLibrary = '', lastLibrarySave = '', pendingDelete = ''
+let state, base, p, timer, standardChoice, ultraChoice
+let working = false, pending, lastToolSave
+let page = 'editor', activeTab = 'agents', lastEditorFocus = ''
+const tabs = ['agents', ...Object.keys(inventories)]
 const send = x => window.webkit.messageHandlers.profiles.postMessage(x)
 const click = (id, fn) => { if ($(id)) $(id).onclick = fn }
 const title = n => n ? n[0].toUpperCase()+n.slice(1) : 'Global defaults'
@@ -38,30 +39,61 @@ function setTheme(choice) {
   send({action: 'theme', value: theme})
 }
 
-function showPage(next) {
-  if (!state || working || $('modal').open) return
+function showPage(next, selection) {
+  if (!state || working || $('modal').open || $('groupConfirm').open) return
+  const returning = next === 'editor' && page !== next
   page = next
-  const sections = ['overview', ...Object.keys(inventories)]
-  for (const id of ['editor','settings',...sections]) $(id).hidden = id !== page
-  for (const id of sections) $(id+'Nav').setAttribute('aria-current', page === id ? 'page' : 'false')
+  for (const id of ['editor','settings','overview']) $(id).hidden = id !== page
+  $('catalog').hidden = !inventories[page]
+  for (const id of ['overview', ...Object.keys(inventories)]) {
+    $(id+'Nav').setAttribute('aria-current', page === id ? 'page' : 'false')
+  }
   $('currentNav').setAttribute('aria-current', page === 'editor' ? 'page' : 'false')
   if (page === 'overview') overview.open()
-  inventories[page]?.open()
+  if (inventories[page]) catalog.open(page, selection)
+  if (page === 'editor') {
+    showTab(activeTab)
+    if (returning) $(lastEditorFocus)?.focus({preventScroll:true})
+  }
 }
+
+function showTab(tab) {
+  activeTab = tab
+  for (const id of tabs) {
+    $(id).hidden = id !== tab
+    $(id+'Tab').setAttribute('aria-selected', String(id === tab))
+    $(id+'Tab').tabIndex = id === tab ? 0 : -1
+  }
+  inventories[tab]?.open()
+  syncActions($('limit').getAttribute('aria-invalid') !== 'true')
+}
+
+function bindTabs() {
+  for (const [index,id] of tabs.entries()) {
+    click(id+'Tab', () => showTab(id))
+    $(id+'Tab').onkeydown = event => {
+      const next = {ArrowLeft:index-1, ArrowRight:index+1, Home:0, End:tabs.length-1}[event.key]
+      if (next === undefined) return
+      event.preventDefault()
+      const tab = tabs[(next+tabs.length)%tabs.length]
+      showTab(tab)
+      $(tab+'Tab').focus()
+    }
+  }
+}
+
 function showSettings() { showPage('settings') }
 window.addEventListener('keydown', event => {
   if (event.key === 'Escape' && page !== 'editor' && !$('modal').open) {
     if (event.target?.type === 'search' && event.target.value) return
-    showPage('editor')
+    if (inventories[page] && catalog.editing) $('catalogEdit').click()
+    else showPage('editor')
   }
 })
 
-function request(action, other = {}) {
+function request(action, other = {}, destination = null) {
   if (working) return
-  pending = action
-  pendingLibrary = other.library || ''
-  pendingDelete = other.deleteProfile || ''
-  pendingRename = other.renameProfile || null
+  pending = {action, ...other, destination}
   working = true
   $('app').inert = true
   if (other.profile) {
@@ -105,9 +137,47 @@ function popup(heading, html, ok, cb) {
   })
 }
 
-function proceed(cb) {
-  if (dirty()) popup('Discard current draft?', '<p>Your installed settings will stay unchanged.</p>', 'Discard', cb)
-  else cb()
+function discardAgents() {
+  p = structuredClone(base)
+  rememberEffort()
+  draw()
+}
+
+// A destination belongs to a single review. Cancel or failure never queues a later switch.
+function proceed(destination) {
+  const fresh = !installed(p.name)
+  const agents = dirty(), tools = !fresh && hasSwitchChanges()
+  if (!agents && !tools) return choose(destination)
+  const both = tools && agents
+  const dialog = $('modal')
+  const group = (id, glyph, summary) => `<div class="review-row">
+    ${icon(glyph)}<div><b>${fresh ? 'New profile' : id}</b><small>${summary}</small></div>
+    <button id="discard${id}" class="plain discard">${both ? 'Discard' : 'Discard and switch'}</button>
+    <button id="review${id}" ${both ? '' : 'class="primary"'}>${both ? 'Review '+id.toLowerCase() : 'Review and save'}</button>
+  </div>`
+  const count = toolCount()
+  dialog.innerHTML = `<h2 id="modalTitle">Switch to ${esc(title(destination))}?</h2>
+    <p>Save or discard ${both ? 'each set of edits' : 'your edits'} in ${esc(title(p.name))} before switching.</p>
+    <div class="review-list">
+      ${tools ? group('Tools','plugin', count+' pending '+(count === 1 ? 'change' : 'changes')) : ''}
+      ${agents ? group('Agents','agents', fresh ? 'Install agents and tools together' : 'Agent settings') : ''}
+    </div><div class="actions"><button id="stay">Stay in ${esc(title(p.name))}</button></div>`
+  click('stay', () => dialog.close())
+  click('discardTools', () => {
+    dialog.close()
+    discardTools()
+    proceed(destination)
+  })
+  click('discardAgents', () => {
+    dialog.close()
+    if (!both) return choose(destination)
+    discardAgents()
+    proceed(destination)
+  })
+  click('reviewTools', () => { dialog.close(); previewTools(destination) })
+  click('reviewAgents', () => { dialog.close(); previewProfile(false, false, destination) })
+  dialog.showModal()
+  $('stay').focus()
 }
 
 function rememberEffort() {
@@ -115,14 +185,11 @@ function rememberEffort() {
   ultraChoice = p.ultraEffort || (p.model === base.catalogModel && base.catalogEffort) || ''
 }
 
-function choose(key, next = 'editor', toolScope = key) {
-  // Clear drafts for a discarded or deleted profile, including its tool pages.
-  for (const list of toolLists) {
-    for (const name of list.drafts.keys()) if (!installed(name)) list.drafts.delete(name)
-  }
+function choose(key, next = 'editor') {
   base = installed(key) || installed('')
   p = structuredClone(base)
-  setToolScope(installed(toolScope) ? toolScope : p.name)
+  lastEditorFocus = ''
+  resetInventories()
   page = next
   rememberEffort()
   draw(true)
@@ -147,7 +214,7 @@ function leadSummary(entry) {
 }
 
 function confirmProfileDeletion(name, files) {
-  const warning = dirty() || toolLists.some(list => list.drafts.get(name)?.size)
+  const warning = dirty() || hasSwitchChanges()
     ? '<p>Unsaved edits to this profile, including tool switches, will be discarded.</p>' : ''
   popup('Delete '+title(name)+'?',
     `<p>The saved profile and the files below will be deleted. Global defaults and shared specialists will stay unchanged.</p>
@@ -159,7 +226,7 @@ function confirmProfileDeletion(name, files) {
   $('cancel').focus()
 }
 
-function confirmReview(res) {
+function confirmReview(res, {profile:review, destination}) {
   if (!res.files.length) { notify('No settings changed.'); return }
   const global = !review.name
   const exists = !!installed(review.name)
@@ -171,13 +238,7 @@ function confirmReview(res) {
     'Subagents · '+(review.defaultModel ? model(review.defaultModel) : 'Same as lead')+' · '+
       (review.defaultEffort ? effort(review.defaultEffort) : 'Automatic')+' · limit '+review.limit
   ]
-  if (review.tools) {
-    for (const list of toolLists) {
-      for (const change of list.drafts.get(review.name)?.values() || []) {
-        summaries.push(list.title+' · '+switchSummary(change.name, change.enabled))
-      }
-    }
-  }
+  const switches = review.tools ? toolReviewRows(review.tools) : []
   for (const role of review.roles) {
     if (role.remove) {
       const name = roleName(role.name)
@@ -227,13 +288,14 @@ function confirmReview(res) {
   const delegation = res.delegation ? `<details class="definition"><summary>Generated AGENTS.md section</summary>
     <pre>${esc(res.delegation)}</pre></details>` : ''
   popup(global ? 'Apply global defaults?' : (exists ? 'Update ' : 'Install ')+title(review.name)+'?',
-    `<p>${intro}</p><div class="changes">${summaries.map(esc).join('<br>')}</div>${definitions}${delegation}
+    `<p>${intro}</p><div class="changes">${summaries.map(esc).join('<br>')}</div>${definitions}${delegation}${switches.length ? reviewList(switches) : ''}
      <p class="file-label">File changes</p><div class="changes">${files.map(esc).join('<br>')}</div>
      ${notes.length ? '<p>'+notes.join(' ')+'</p>' : ''}
      <p>${undoNotice}</p>`,
     removals.length ? 'Confirm removal'+(removals.length > 1 ? 's' : '') :
       global ? 'Apply defaults' : exists ? 'Update profile' : 'Install profile',
-    () => request('save', {profile: review, overwrite: exists}))
+    () => request('save', {profile: review, overwrite: exists}, destination))
+  if (switches.length) bindReverts(switches, destination)
 }
 
 const undoNotice = 'This save replaces the last undo copy. It can contain credentials and is stored unencrypted in your Codex home. You can delete it in Settings.'
@@ -246,95 +308,85 @@ function syncUndo() {
 function receive(res) {
   working = false
   $('app').inert = false
+  const {action, profile, tools, scope, deleteProfile, renameProfile, destination} = pending
   if (res.error) {
-    if (pendingRename) reportDirty()
+    if (renameProfile) reportDirty()
+    if (tools && action === 'preview') return confirmTools(res, pending)
+    if (profile?.tools && action === 'preview') {
+      const rows = toolReviewRows(profile.tools)
+      popup('Couldn’t preview '+title(profile.name), '<p>'+esc(res.error)+'</p>'+reviewList(rows), 'Close')
+      bindReverts(rows, null)
+      return
+    }
     popup('Couldn’t finish', '<p>'+esc(res.error)+'</p>', state ? 'Close' : 'Retry', state ? null : () => request('load'))
     return
   }
-  if (pending === 'preview') {
-    if (pendingRename) confirmRename(res)
-    else if (pendingDelete) confirmProfileDeletion(pendingDelete, res.removed)
-    else confirmReview(res)
+  if (action === 'preview') {
+    if (renameProfile) confirmRename(res, renameProfile)
+    else if (deleteProfile) confirmProfileDeletion(deleteProfile, res.removed)
+    else if (tools) confirmTools(res, pending)
+    else confirmReview(res, pending)
     return
   }
-  if (pending === 'clearUndo') {
-    // Keep all drafts, list selections and the current settings revision intact.
+  if (action === 'clearUndo') {
     state.undo = res.undo
     state.undoVersion = res.undoVersion
-    lastLibrarySave = ''
+    lastToolSave = null
     syncUndo()
     notify('Undo copy deleted. Your settings are unchanged.')
     return
   }
-  if (pending === 'undo') {
-    const restored = res.profiles.find(profile => profile.name && !installed(profile.name))
-    if (restored) target = restored.name
-  }
-  const installing = pending === 'save' && !pendingDelete && !pendingLibrary && !pendingRename && !installed(review.name)
+  const installing = profile && !installed(profile.name)
+  const restored = action === 'undo' && res.profiles.find(r => r.name && !installed(r.name))
+  const undoTools = action === 'undo' && lastToolSave
   state = res
-  if (pending === 'save' && pendingRename) {
-    finishRename()
+  catalog.invalidate()
+  lastToolSave = null
+  if (renameProfile) return finishRename(renameProfile)
+  if (deleteProfile) {
+    choose('')
+    notify(title(deleteProfile)+' deleted. Use Undo last save to restore it.')
     return
   }
-  if (pending === 'save' && pendingDelete) {
-    lastLibrarySave = ''
-    target = ''
-    choose(target)
-    notify(title(pendingDelete)+' deleted. Use Undo last save to restore it.')
-    return
-  }
-  if (pending === 'save' && pendingLibrary) {
-    // A switch save updates the revision without replacing an unsaved profile or another list.
-    const list = inventories[pendingLibrary]
-    lastLibrarySave = {id:pendingLibrary, scope:list.scope}
-    syncUndo()
-    list.didSave()
-    if (pendingLibrary === 'plugins') refreshPluginTools()
-    notify(list.scope ? 'Saved '+title(list.scope)+'. Start a new session with '+command(list.scope)+'.' :
-      'Saved global defaults. Restart Codex to use the changes.')
-    return
-  }
-  if (pending === 'save') {
-    if (installing) saveProfileOptions(review.name, review.options || {})
-    commitDraftBadges(review, res)
-    if (review.tools) {
-      for (const list of toolLists) {
-        list.drafts.delete(review.name)
-        list.invalidate(true)
-      }
+  if (tools || undoTools) {
+    if (tools) lastToolSave = {scope}
+    // Switch saves leave the entire agent draft alone. Undo can target a different profile.
+    if (tools || undoTools.scope === p.name || !undoTools.scope) {
+      resetInventories({saved:tools})
+      if (page === 'editor' && inventories[activeTab]) inventories[activeTab].open()
     }
-  }
-  if (pending === 'undo' && lastLibrarySave) {
-    const previous = inventories[lastLibrarySave.id]
-    previous.drafts.delete(lastLibrarySave.scope)
-    lastLibrarySave = ''
-    previous.invalidate(true)
-    if (previous.id === 'plugins') refreshPluginTools()
     syncUndo()
-    if (page === previous.id) previous.open()
-    if (page === 'overview') overview.refresh()
-    previous.element('Mark').hidden = !previous.hasChanges
-    reportDirty()
-    notify('Previous settings restored. Restart Codex to use them.')
-    return
+    syncActions()
+    if (page === 'overview') overview.open()
+    if (inventories[page]) catalog.open(page)
+    notify(undoTools ? 'Previous tool settings restored.' : scope ?
+      'Saved '+title(scope)+'. Start a new session with '+command(scope)+'.' :
+      'Saved global defaults. Restart Codex to use the changes.')
+  } else if (profile) {
+    if (installing) saveProfileOptions(profile.name, profile.options || {})
+    commitDraftBadges(profile, res)
+    if (installing || profile.name !== p.name) choose(profile.name)
+    else {
+      base = installed(profile.name)
+      discardAgents()
+    }
+    notify(installing ? 'Profile installed. Start a new session to use it.' : 'Agent settings saved for new sessions.')
+  } else {
+    choose(restored?.name ?? base?.name ?? '', page)
+    if (action === 'undo') notify('Previous settings restored.')
   }
-  lastLibrarySave = ''
-  if (pending === 'load' || pending === 'undo') {
-    for (const list of Object.values(inventories)) list.invalidate()
-  }
-  const next = pending === 'load' || pending === 'undo' ? page : 'editor'
-  choose(target, next, pending === 'load' && inventories[next] ? inventories.skills.scope : target)
-  if (pending === 'save') notify(p.name ? 'Profile installed. Start a new session to use it.' : 'Defaults saved for new sessions.')
-  if (pending === 'undo') notify('Previous settings restored.')
+  if (destination !== null) proceed(destination)
 }
 
 function duplicate() {
   const fresh = !installed(p.name)
   const intro = fresh ? `<p>This replaces the unsaved ${esc(title(p.name))} draft and keeps its model, agent and tool choices.</p>` :
     `<p>Start with the model and agent settings shown for ${esc(title(p.name))}.</p>
-    <p>Skills, MCPs and plugins start with global defaults. Choose switches on those pages before installing the profile.</p>
+    <p>Skills, MCPs and plugins start with global defaults. Choose switches on those tabs before installing the profile.</p>
     ${p.roles.some(r => r.remove) ? '<p>Creating a profile leaves existing files unchanged. The new profile inherits saved global specialists.</p>' : ''}`
-  popup('New profile', `${intro}
+  const warning = !fresh && hasSwitchChanges()
+    ? '<p>Creating the draft will discard all pending tool edits to '+esc(title(p.name))+'.</p>' : ''
+  popup('New profile', `${intro}${warning}
     <label>Profile name<input id="name" required maxlength="64" placeholder="e.g. release-review"
     pattern="[A-Za-z0-9_][A-Za-z0-9_\\-]*"></label>`, 'Create draft', () => {
     const v = $('name').value
@@ -365,7 +417,7 @@ function duplicate() {
     delete p.autoDelegate
     delete p.delegationStale
     p.name = v
-    setToolScope(v)
+    resetInventories()
     page = 'editor'
     draw(true)
   })
@@ -383,16 +435,32 @@ function reportDirty() {
   send({action:'dirty', value:dirty() || hasSwitchChanges()})
 }
 
+function agentCount() {
+  const fields = ['model','effort','ultraEffort','defaultModel','defaultEffort','limit']
+  if (!p.name) fields.push('autoDelegate')
+  const roles = p.roles.filter((role,i) => JSON.stringify(role) !== JSON.stringify(base.roles[i]))
+  return roles.length + fields.filter(key => base[key] !== p[key]).length
+}
+
 function syncActions(valid = true) {
+  const fresh = !installed(p.name)
+  const agents = activeTab === 'agents' || fresh
   const changed = dirty()
-  const clean = !changed && valid
-  $('saved').hidden = !clean
-  $('save').hidden = !changed || !valid
-  $('reset').hidden = clean
-  $('apply').hidden = !p.name || !clean
+  const count = toolCount()
+  $('saved').hidden = changed || !!count || !valid
+  $('save').hidden = !agents || !changed || !valid
+  $('reset').hidden = !agents || (!changed && valid)
+  $('apply').hidden = !agents || !p.name || changed || !!count || !valid
   $('limitError').hidden = valid
   $('limit').setAttribute('aria-invalid', String(!valid))
-  $('draftMark').hidden = !changed
+  $('toolReview').hidden = $('toolDiscard').hidden = agents || !count
+  $('toolReview').textContent = 'Review tools ('+count+')'
+  for (const id of tabs) {
+    const size = id === 'agents' ? agentCount() : inventories[id].changes.size
+    $(id+'Pending').hidden = !size
+    $(id+'Pending').textContent = size
+  }
+  $('draftMark').hidden = !changed && !count
   reportDirty()
 }
 
@@ -401,19 +469,20 @@ function sidebar(fresh) {
   const nav = entries.map((r, i) => {
     const current = r.name === p.name
     const selected = current ? p : r
-    return `<button data-index="${i}" ${current ? 'id="currentNav"' : ''}>
+    return `<button data-index="${i}" title="${esc(title(r.name))}" ${current ? 'id="currentNav"' : ''}>
       ${profileIcon(selected)}<span>${esc(title(r.name))}</span>
       ${current ? '<b id="draftMark" aria-label="Unsaved changes">•</b>' : ''}
     </button>`
   }).join('')
   return `<aside>
     <div class="brand"><img class="mark" src="kittiwake.svg" alt="" draggable="false">Kittiwake</div>
-    <div class="caption">Configuration</div>
+    <div class="caption">Profiles</div>
     <nav aria-label="Profiles">${nav}</nav>
     <button class="create" id="new">${icon('add')}New profile</button>
     <div class="library-nav">
       <button id="overviewNav">${icon('chart')}<span>Context overview</span></button>
-      ${Object.values(inventories).map(list => list.nav()).join('')}
+      <div class="caption">Tool catalog</div>
+      ${toolLists.map(list => `<button id="${list.id}Nav">${icon(list.glyph)}<span>${list.title}</span></button>`).join('')}
     </div>
     <footer>
       <button id="reload" title="Reread saved profiles, specialists and the cached model list. You’ll be asked before discarding edits.">${icon('refresh')}Reload settings</button>
@@ -426,23 +495,30 @@ function header(fresh) {
   const help = p.name ? 'Use this command to start a new CLI session with this profile.' :
     'Global defaults apply to new sessions. Named profiles can override them.'
   return `<header class="row">
-    <div class="profile-heading"><div class="actions"><h1>${esc(title(p.name))}</h1>
+    <div class="profile-heading"><div class="actions"><h1 title="${esc(title(p.name))}">${esc(title(p.name))}</h1>
       ${p.name ? `<button id="editProfile" class="plain" title="Edit profile" aria-label="Edit profile" aria-haspopup="dialog">${icon('edit')}</button>` : ''}
       </div>
       <div class="actions">
-        <span class="cmd" title="${help}">${esc(command(p.name))}</span>
+        <span class="cmd" title="${esc(command(p.name))} · ${help}">${esc(command(p.name))}</span>
         <button class="plain" id="copy" title="Copy launch command" aria-label="Copy launch command">${icon('copy')}</button>
       </div>
     </div>
     <div class="actions profile-actions">
       <span id="saved" role="status">${icon('check')}No pending changes</span>
       <span id="limitError" role="alert" hidden>Enter a whole number of at least 1</span>
-      <button id="reset" hidden>Discard</button>
+      <button id="reset" hidden>${fresh ? 'Discard draft' : 'Discard agent edits'}</button>
+      <button id="toolDiscard" hidden>Discard tool edits</button>
       <button id="apply" hidden>Use as default</button>
       ${p.name && !fresh ? `<button id="deleteProfile" class="plain" title="Delete profile" aria-label="Delete profile" aria-haspopup="dialog">${icon('remove')}</button>` : ''}
-      <button class="primary" id="save" hidden>${fresh ? 'Review profile' : 'Review changes'}</button>
+      <button class="primary" id="toolReview" hidden>Review tools</button>
+      <button class="primary" id="save" hidden>${fresh ? 'Review profile' : 'Review agents'}</button>
     </div>
-  </header>`
+  </header>
+  <div class="profile-tabs" role="tablist" aria-label="Profile settings">
+    ${tabs.map(id => `<button role="tab" id="${id}Tab" aria-controls="${id}">
+      ${icon(inventories[id]?.glyph || 'agents')}${inventories[id]?.title || 'Agents'}
+      <span id="${id}Pending" hidden></span></button>`).join('')}
+  </div>`
 }
 
 function leadControls() {
@@ -771,7 +847,7 @@ function removeRole(role, index) {
   const scope = roleScope(role)
   if (scope === 'inherited') {
     popup('Inherited from Global defaults', `<p>${esc(roleName(role.name))} is shared. Removing it in Global defaults affects every profile that inherits it. You can give this profile its own copy by changing the model or effort.</p>`,
-      'Go to Global defaults', () => proceed(() => choose('')))
+      'Go to Global defaults', () => proceed(''))
     return
   }
   if (scope === 'draft') p.roles.splice(index, 1)
@@ -846,7 +922,6 @@ function settingsPage() {
   return `<main id="settings" hidden>
     <header class="row">
       <h1>Settings</h1>
-      <button id="back">${icon('back')}<span>Back to ${esc(title(p.name))}</span></button>
     </header>
     <section>
       <h2>${icon('display')}Appearance</h2>
@@ -935,42 +1010,41 @@ function bindLimit() {
   }
 }
 
-function previewProfile(global, refreshDelegation = false) {
-  target = global ? '' : p.name
-  review = {...p, name: target}
+function previewProfile(global, refreshDelegation = false, destination = null) {
+  if (global && (dirty() || hasSwitchChanges())) return
+  const target = global ? '' : p.name
+  const review = structuredClone({...p, name:target})
   if (refreshDelegation) review.refreshDelegation = true
-  if (global) review.roles = p.roles.filter(sharedRole)
+  if (global) review.roles = review.roles.filter(sharedRole)
   if (global && p.effort === 'ultra' && !p.ultraEffort && p.catalog !== 'external') {
     review.ultraEffort = ultraSettings(p).inherited || ''
   }
-  if (!installed(target)) {
-    for (const list of toolLists) {
-      if (!list.drafts.get(target)?.size) continue
-      review.tools ??= {}
-      review.tools[list.id] = list.payload(target)
-    }
-  }
-  request('preview', {profile: review, overwrite: !!installed(target)})
+  if (!installed(target) && hasSwitchChanges()) review.tools = toolPayload()
+  request('preview', {profile:review, overwrite:!!installed(target)}, destination)
 }
 
 function draw(scrollToTop = false) {
   const fresh = !installed(p.name)
-  const scroll = scrollToTop ? 0 : $('editor')?.scrollTop || 0
+  const positions = tabs.map(id => scrollToTop ? 0 : $(id)?.scrollTop || 0)
   $('app').innerHTML = `${sidebar(fresh)}
-    <main id="editor">${header(fresh)}${leadControls()}${helperControls()}</main>
-    ${settingsPage()}${overview.html()}${Object.values(inventories).map(list => list.html()).join('')}`
-  $('editor').scrollTop = scroll
+    <main id="editor">${header(fresh)}
+      <div role="tabpanel" aria-labelledby="agentsTab" id="agents">${leadControls()}${helperControls()}</div>
+      ${toolLists.map(list => list.html()).join('')}
+    </main>
+    ${settingsPage()}${overview.html()}${catalog.html()}`
+  bindTabs()
+  $('editor').onfocusin = event => { lastEditorFocus = event.target.id }
   showPage(page)
+  tabs.forEach((id,i) => { $(id).scrollTop = positions[i] })
   document.querySelectorAll('[data-index]').forEach(b => b.onclick = () => {
     const r = state.profiles[+b.dataset.index]
-    if (r && r.name !== p.name) proceed(() => choose(r.name))
-    else { setToolScope(p.name); showPage('editor') }
+    if (r && r.name !== p.name) proceed(r.name)
+    else showPage('editor')
   })
   document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => changeMode(b.dataset.mode))
   document.querySelectorAll('[data-effort]').forEach(b => b.onclick = () => changeEffort(b.dataset.effort))
   document.querySelectorAll('[data-theme]').forEach(b => b.onclick = () => setTheme(b.dataset.theme))
   for (const id of ['overview', ...Object.keys(inventories)]) click(id+'Nav', () => showPage(id))
-  click('back', () => showPage('editor'))
   syncUndo()
   click('clearUndo', () => popup('Delete the undo copy?',
     '<p>You won’t be able to undo your last save. Your settings and unsaved drafts will stay as they are. The next save will create a new undo copy.</p>',
@@ -981,13 +1055,15 @@ function draw(scrollToTop = false) {
   click('newSpecialist', () => specialistForm())
   click('aboutSubagents', () => showAgentHelp(false))
   click('aboutSpecialists', () => showAgentHelp(true))
-  click('reset', () => choose(base.name))
+  click('reset', () => fresh ? choose(base.name) : discardAgents())
+  click('toolReview', () => previewTools())
+  click('toolDiscard', discardTools)
   click('copy', () => {
     send({action: 'copy', text: command(p.name)})
     notify('Launch command copied')
   })
   click('reload', () => {
-    const reload = () => { target = base.name; request('load') }
+    const reload = () => request('load')
     if (dirty() || hasSwitchChanges()) popup('Reload settings?',
       '<p>This rereads settings from disk and discards unsaved edits across all pages. Your saved files and undo point stay unchanged.</p>',
       'Discard and reload', reload)
@@ -1003,11 +1079,13 @@ function draw(scrollToTop = false) {
   click('refreshCatalog', () => previewProfile(false))
   click('apply', () => previewProfile(true))
   click('undo', () => popup('Undo last save?',
-    lastLibrarySave ? '<p>Restore the previous '+inventories[lastLibrarySave.id].noun+' settings for <b>'+
-      esc(title(lastLibrarySave.scope))+'</b>. This discards pending switches for that list and profile. Other drafts stay open.</p>' :
+    lastToolSave ? '<p>Restore the previous tool settings for <b>'+esc(title(lastToolSave.scope))+
+      '</b> in one operation. Agent edits stay open.</p>'+
+      (hasSwitchChanges() && (!lastToolSave.scope || lastToolSave.scope === p.name)
+        ? '<p>Pending tool edits will be discarded.</p>' : '') :
       '<p>This restores the files changed by the most recent save in Kittiwake. It removes files created by that save and brings back files it deleted.</p>'+
       (dirty() || hasSwitchChanges() ? '<p>Unsaved edits across all pages will be discarded.</p>' : ''),
-    'Undo save', () => { target = base.name; request('undo') }))
+    'Undo save', () => request('undo')))
   bindLimit()
   bindSelect('lead', p, 'model')
   bindSelect('generic', p, 'defaultModel')
@@ -1026,7 +1104,7 @@ function draw(scrollToTop = false) {
     bindSelect('m'+i, r, 'model')
     bindSelect('e'+i, r, 'effort')
   })
-  syncActions()
+  if (page !== 'editor') syncActions()
 }
 
 request('load')

@@ -3,7 +3,7 @@
 // Only extra flags and the icon live in preferences. Derive the launch prefix
 // from the current name, including while a rename is still a draft.
 let savedProfileOptions = new Map()
-let pendingRename, renameOptions, renameBadges
+let renameOptions, renameBadges
 const optionsForName = name => p?.name === name && p.options ? p.options : savedProfileOptions.get(name) || {}
 const command = (name, flags = optionsForName(name).flags) => name ? 'codex -p '+name.toLowerCase()+(flags ? ' '+flags : '') : 'codex'
 
@@ -39,17 +39,7 @@ function profileIcon(profile) {
   return `<i class="profile-icon tone-${options.color}">${icon(options.icon)}</i>`
 }
 
-function moveToolDrafts(oldName, newName) {
-  for (const list of toolLists) {
-    const switches = list.drafts.get(oldName)
-    list.drafts.delete(oldName)
-    if (switches) list.drafts.set(newName, switches)
-  }
-  setToolScope(newName)
-}
-
 function renameDraft(name, options) {
-  moveToolDrafts(p.name, name)
   p.options = {...options}
   p.name = name
 }
@@ -147,8 +137,7 @@ function editProfile() {
   field.focus()
 }
 
-function confirmRename(res) {
-  const rename = pendingRename
+function confirmRename(res, rename) {
   const files = res.files.map(path => (res.removed.includes(path) ? 'Remove ' : 'Write ')+path)
   const launch = command(rename.to, renameOptions.flags || '')
   popup('Rename '+title(rename.from)+' to '+title(rename.to)+'?',
@@ -160,11 +149,9 @@ function confirmRename(res) {
   $('modal').oncancel = () => reportDirty()
 }
 
-function finishRename() {
-  const {from, to} = pendingRename
-  lastLibrarySave = ''
+function finishRename({from, to}) {
   saveProfileOptions(to, renameOptions)
-  moveToolDrafts(from, to)
+  resetInventories({keepChanges:true})
   base = installed(to)
   p.name = to
   for (const role of p.roles) {

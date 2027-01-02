@@ -17,7 +17,7 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backend import EditorError, delegation
 from backend.codex_client import public_items
-from backend.library_config import LIBRARIES, library_plan, library_records
+from backend.library_config import LIBRARIES, library_records, tools_plan
 from backend.profile_catalog import (CATALOG, DIRECTORY, catalog_path, fingerprint, read_pin,
                                      protect_shared, regular, snapshot, ultra_default)
 
@@ -602,6 +602,20 @@ def process_request(home, message):
     files = read_files(home)
     action = message["action"]
     scope = message.get("scope", "")
+    if "tools" in message:
+        check(action in ("preview", "save") and set(message) == {"action", "revision", "scope", "tools"},
+              "Review tool switches separately for one profile.")
+    if action == "catalog":
+        kind = message.get("kind")
+        profiles = ((path.removesuffix(".config.toml"), doc(data)) for path, data in files.items()
+                    if PROFILE_PATH.fullmatch(path))
+        items, issues = library_records(home, files.get("config.toml", b""), kind,
+                                        details=True, catalog_profiles=profiles)
+        rows = public_items(items)
+        for row in rows:
+            for key in ("enabled", "editable", "disabledByPlugin"):
+                row.pop(key, None)
+        return {kind:rows, "issues":issues}
     if action in LIBRARIES:
         target = library_target(files, scope)
         defaults = files.get("config.toml", b"")
@@ -661,11 +675,16 @@ def process_request(home, message):
             check("profile" not in message and "library" not in message and "changes" not in message,
                   "Review profile deletion separately.")
             changes = delete_profile(files, current, message["deleteProfile"])
-        elif "library" in message:
+        elif "tools" in message or "library" in message:
             check("profile" not in message, "Review profile settings separately.")
             target = library_target(files, scope)
-            changes = {target:library_plan(home, files.get("config.toml", b""), message["library"],
-                                           message.get("changes"), scope=scope, local=files.get(target, b""))}
+            if "library" in message:
+                check(message["library"] in LIBRARIES, "Unknown inventory.")
+                tools = {message["library"]:message.get("changes")}
+            else:
+                tools = message["tools"]
+            changes = {target:tools_plan(home, files.get("config.toml", b""), tools,
+                                         scope=scope, local=files.get(target, b""))}
         else:
             draft = message["profile"]
             changes = plan(files, current, draft, message.get("overwrite"), catalog)
@@ -673,12 +692,9 @@ def process_request(home, message):
                 # A new profile starts with global tools. Install its choices
                 # with the model and specialist files in one reviewed save.
                 target = filename(draft["name"])
-                tools = draft["tools"]
-                check(draft["name"] and target not in files and isinstance(tools, dict)
-                      and tools and tools.keys() <= set(LIBRARIES), "Invalid new profile switches.")
-                for kind, switches in tools.items():
-                    changes[target] = library_plan(home, files.get("config.toml", b""), kind, switches,
-                                                   local=changes[target], new=True)
+                check(draft["name"] and target not in files, "Invalid new profile switches.")
+                changes[target] = tools_plan(home, files.get("config.toml", b""), draft["tools"],
+                                             local=changes[target], new=True)
         if delegation.PATH in changes:
             path = home / delegation.PATH
             check(not path.is_symlink() and (not path.exists() or path.is_file()),

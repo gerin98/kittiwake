@@ -12,7 +12,7 @@ if __name__ == "__main__":
 from backend.codex_client import (codex_env, codex_executable, included_plugin, public_items,
                                   plugin_options, record_key, with_server)
 from backend.mcp_details import description, http_origin, locations, verified_file
-from backend.plugin_inventory import disabled_plugins, label
+from backend.plugin_inventory import disabled_plugins, label, plugin_details, plugin_records
 
 
 def plugin_owners(call, cwd):
@@ -99,11 +99,85 @@ def server_path(item):
     return (*prefix, "mcp_servers", item["name"])
 
 
+def profile_server_key(scope, name):
+    # Editor keys group direct servers across profiles. A catalog link must
+    # identify the actual definition, including a shadowed global name.
+    return record_key("profile-mcp", scope, name)
+
+
 def overlay(base, local):
     # Codex merges nested tables. Never serialize the merged config back to disk.
     if not isinstance(base, dict) or not isinstance(local, dict):
         return local
     return base | {k:overlay(base.get(k), v) for k,v in local.items()}
+
+
+def catalog_servers(executable, cwd, home, config, profiles):
+    """List saved direct definitions and installed providers, even if a name is shadowed."""
+    servers = list_servers(executable, cwd, home)
+    issues = 0
+    owners = defaultdict(set)
+    versions = {}
+    declared = set()
+
+    def manifests(call):
+        response = call("plugin/installed", {"cwds":[str(cwd)]})
+        plugins = plugin_records(response["marketplaces"], config)
+        for plugin, detail in plugin_details(call, plugins):
+            owner = plugin["_pluginId"]
+            versions[owner] = plugin["version"]
+            for name in detail["mcpServers"]:
+                if label(name):
+                    declared.add((name, owner))
+                    if plugin["enabled"]:
+                        owners[name].add(owner)
+        # A failed plugin/read can leave a live server with a temporary Other key.
+        # Prevent saving a group against that identity until its provider is known.
+        unresolved = sum(p["enabled"] and p["_pluginId"] not in versions for p in plugins)
+        return len(response.get("marketplaceLoadErrors", [])) + unresolved
+
+    try:
+        issues = with_server(executable, cwd, manifests, home=home)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        issues = 1
+    records = server_records(servers, config, owners, home, versions)
+    live = {(item["name"], item["_pluginId"]) for item in records}
+    for name, owner in sorted(declared - live):
+        records.append(manifest_server(home, name, owner, versions[owner]))
+
+    # A sparse enabled override is not a separate installation. Ask Codex only
+    # for profiles that declare a transport and project the matching rows.
+    for scope, profile in profiles:
+        definitions = profile.get("mcp_servers", {})
+        if not isinstance(definitions, dict):
+            issues += 1
+            continue
+        direct = {name for name, settings in definitions.items()
+                  if isinstance(settings, dict) and ("command" in settings or "url" in settings)}
+        if not direct:
+            continue
+        try:
+            local = list_servers(executable, cwd, home, scope)
+            rows = server_records([s for s in local if s["name"] in direct], profile, {}, home)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
+            issues += 1
+            continue
+        path = verified_file(home / f"{scope}.config.toml")
+        for item in rows:
+            item.update(profile=scope, groupKey=item["key"], key=profile_server_key(scope, item["name"]))
+            item["locations"] = [loc for loc in item["locations"] if loc["label"] != "Codex settings"]
+            if path:
+                item["locations"].append({"label":"Profile settings", "path":str(path)})
+        records.extend(rows)
+    return records, issues
+
+
+def manifest_server(home, name, owner, version):
+    plugin = owner.partition("@")[0]
+    return dict(key=record_key("mcp", "plugins", name, owner), name=name, enabled=False,
+                editable=False, required=False, category="plugins", plugin=plugin, included=included_plugin(owner),
+                description=description(name, "", plugin), locations=locations(home, {}, "plugins", owner, version, name),
+                endpoint="", transport="", _pluginId=owner)
 
 
 def read_servers(executable, cwd, home, config, *, scope="", profile=None):
@@ -126,12 +200,7 @@ def read_servers(executable, cwd, home, config, *, scope="", profile=None):
     for name, owner in sorted(set(disabled)):
         if name in live:
             continue
-        plugin = owner.partition("@")[0]
-        records.append(dict(key=record_key("mcp", "plugins", name, owner), name=name, enabled=False,
-                            editable=False, disabledByPlugin=True, required=False, category="plugins",
-                            plugin=plugin, included=included_plugin(owner), description=description(name, "", plugin),
-                            locations=locations(home, {}, "plugins", owner, versions[owner], name),
-                            endpoint="", transport="", _pluginId=owner))
+        records.append(dict(manifest_server(home, name, owner, versions[owner]), disabledByPlugin=True))
     if scope:
         defaults = None
         for item in records:
@@ -146,6 +215,8 @@ def read_servers(executable, cwd, home, config, *, scope="", profile=None):
             if item.get("disabledByPlugin"):
                 item["globalEnabled"] = None
             elif item["category"] == "personal":
+                if "command" in local or "url" in local:
+                    item["catalogKey"] = profile_server_key(scope, item["name"])
                 # A server defined only in this profile has no global switch.
                 if not base:
                     item["locations"] = [loc for loc in item["locations"] if loc["label"] != "Codex settings"]

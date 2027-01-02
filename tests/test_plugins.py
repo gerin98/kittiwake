@@ -1,10 +1,14 @@
 """Plugin inventory and activation use synthetic marketplace metadata and settings."""
 import json
+from pathlib import Path
+import tempfile
 import tomllib
 import unittest
 from unittest.mock import patch
 
+from backend import EditorError
 from backend.codex_client import public_items
+from backend.editor import UNDO, request
 from backend.library_config import update_settings
 from backend.plugin_inventory import plugin_records, read_plugins
 
@@ -101,6 +105,41 @@ class PluginTests(unittest.TestCase):
         self.assertNotIn("skills", rows[0])
         self.assertNotIn("servers", rows[0])
 
+    def test_catalog_supplements_live_skills_by_qualified_parent_only(self):
+        home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        markets = [marketplace(), marketplace("other", enabled=False)]
+        markets[1]["path"] = "/private/other.json"
+        live = dict(name="orchard:pick", pluginId="orchard@garden", enabled=True,
+                    description="Live skill", path="/private/cache/SKILL.md")
+
+        def call(method, params):
+            if method == "skills/list":
+                return {"data":[{"skills":[live]}]}
+            if method == "plugin/installed":
+                return {"marketplaces":markets}
+            market, = [m for m in markets if m["path"] == params["marketplacePath"]]
+            skills = [dict(name="orchard:"+name, description="From manifest", path=f"/private/{name}/SKILL.md")
+                      for name in ("pick", "plant")]
+            return {"plugin":{"summary":market["plugins"][0], "skills":skills, "mcpServers":[]}}
+
+        with patch("backend.library_config.codex_executable"), patch(
+                "backend.skill_inventory.with_server", lambda exe, cwd, query, *a, **kw: query(call)):
+            catalog = request(home, dict(action="catalog", kind="skills"))["skills"]
+            editor = request(home, dict(action="skills"))["skills"]
+        self.assertEqual(len(catalog), 4)
+        groups = {s["key"]:s["groupKey"] for s in catalog}
+        self.assertEqual(len(set(groups.values())), 4)
+        for item in editor:
+            self.assertEqual(groups[item["key"]], item["groupKey"])
+        self.assertNotIn("private", json.dumps(catalog))
+        self.assertTrue(all("editable" not in item and "enabled" not in item for item in catalog))
+        seen = {(s["pluginMarketplace"], s["name"]):s["description"] for s in catalog}
+        self.assertEqual(seen[("garden", "orchard:pick")], "Live skill")
+        self.assertEqual(seen[("other", "orchard:pick")], "From manifest")
+        self.assertEqual(seen[("garden", "orchard:plant")], "From manifest")
+        self.assertEqual([s["name"] for s in editor if s["editable"]], ["orchard:pick"])
+        self.assertEqual(sum(bool(s.get("disabledByPlugin")) for s in editor), 2)
+
     def test_unmanaged_policy_controlled_and_overridden_rows_are_read_only(self):
         for config, changes in (({}, {}), ({"plugins":{"orchard@garden":{"enabled":1}}}, {}),
                                 (self.config, {"enabled":False}),
@@ -126,6 +165,68 @@ class PluginTests(unittest.TestCase):
         expected = SETTINGS.replace(b"true # keep", b"false # keep").replace(
             b'orchard@other"]\nenabled = false', b'orchard@other"]\nenabled = true')
         self.assertEqual(result, expected)
+
+    def test_global_batch_preserves_child_choice_and_requires_rediscovery_to_unlock(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        home = Path(folder.name)
+        config = home/"config.toml"
+        config.write_bytes(SETTINGS)
+        (home/"models_cache.json").write_text(json.dumps({"models":[{"slug":"demo", "visibility":"list",
+            "supported_reasoning_levels":[{"effort":"medium"}]}]}))
+        catalogs = [marketplace(), marketplace("other", enabled=False)]
+        catalogs[1]["path"] = "/private/other.json"
+
+        def call(method, params):
+            if method == "plugin/installed":
+                return {"marketplaces":catalogs}
+            catalog, = [c for c in catalogs if c["path"] == params["marketplacePath"]]
+            server = "harvest" if catalog["name"] == "garden" else "plant"
+            return {"plugin":{"summary":catalog["plugins"][0], "skills":[], "mcpServers":[server]}}
+
+        def session(executable, cwd, query, *args, **kwargs):
+            return query(call)
+
+        self.enterContext(patch("backend.library_config.codex_executable"))
+        self.enterContext(patch("backend.plugin_inventory.with_server", session))
+        self.enterContext(patch("backend.mcp_inventory.with_server", session))
+        live = self.enterContext(patch("backend.mcp_inventory.list_servers", return_value=[
+            dict(name="harvest", enabled=False, transport={"type":"stdio"})]))
+        state = request(home, {"action":"load"})
+        plugins = request(home, {"action":"plugins"})["plugins"]
+        servers = {row["name"]:row for row in request(home, {"action":"mcps"})["mcps"]}
+        self.assertEqual(servers["plant"]["pluginMarketplace"], "other")
+        self.assertTrue(servers["plant"]["disabledByPlugin"])
+        self.assertFalse(servers["plant"]["editable"])
+        self.assertEqual(servers["harvest"]["pluginMarketplace"], "garden")
+        # Parent changes come first on the wire. Neither can affect the inventory
+        # used to validate child changes in this transaction.
+        parents = [dict(key=row["key"], enabled=not row["enabled"]) for row in plugins]
+        plan = dict(scope="", revision=state["revision"], tools={
+            "plugins":parents, "mcps":[dict(key=servers["plant"]["key"], enabled=True)]})
+        with self.assertRaises(EditorError):
+            request(home, dict(plan, action="save"))
+        self.assertEqual(config.read_bytes(), SETTINGS)
+        self.assertFalse((home/UNDO).exists())
+        plan["tools"]["mcps"] = [dict(key=servers["harvest"]["key"], enabled=True)]
+        self.assertEqual(request(home, dict(plan, action="preview")), {"files":["config.toml"], "removed":[]})
+        self.assertEqual(config.read_bytes(), SETTINGS)
+        saved = request(home, dict(plan, action="save"))
+        garden = self.config["plugins"]["orchard@garden"]
+        garden["enabled"] = False
+        garden["mcp_servers"]["harvest"]["enabled"] = True
+        self.config["plugins"]["orchard@other"]["enabled"] = True
+        self.assertEqual(tomllib.loads(config.read_text()), self.config)
+        self.assertIn(b"false # keep this comment", config.read_bytes())
+
+        catalogs[0]["plugins"][0]["enabled"] = False
+        catalogs[1]["plugins"][0]["enabled"] = True
+        live.return_value = [dict(name="plant", enabled=True, transport={"type":"stdio"})]
+        refreshed = {row["name"]:row for row in request(home, {"action":"mcps"})["mcps"]}
+        self.assertTrue(refreshed["plant"]["editable"])
+        self.assertTrue(refreshed["harvest"]["disabledByPlugin"])
+        self.assertEqual(request(home, dict(action="undo", revision=saved["revision"])), state)
+        self.assertEqual(config.read_bytes(), SETTINGS)
 
     def test_profile_switches_and_reset_preserve_nested_tool_settings(self):
         original = b'''# Keep the local server preference

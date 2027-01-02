@@ -10,7 +10,7 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backend.codex_client import codex_executable, included_plugin, public_items, record_key, with_server
 from backend.mcp_details import installed_plugin, verified_file
-from backend.plugin_inventory import disabled_plugins, label
+from backend.plugin_inventory import disabled_plugins, label, plugin_details, plugin_records
 
 
 def skill_records(entries):
@@ -74,10 +74,12 @@ def normalize_skills(entries):
     return public_items(skill_records(entries))
 
 
-def disabled_skills(call, cwd, home):
+def manifest_skills(call, cwd, home, *, catalog):
     catalogs = call("plugin/installed", {"cwds":[str(cwd)]})
+    markets = catalogs["marketplaces"]
+    plugins = plugin_details(call, plugin_records(markets, {})) if catalog else disabled_plugins(call, markets)
     entries = []
-    for plugin, detail in disabled_plugins(call, catalogs["marketplaces"]):
+    for plugin, detail in plugins:
         owner = plugin["_pluginId"]
         match = installed_plugin(home, owner, plugin["version"])
         source = detail["summary"].get("source")
@@ -94,11 +96,11 @@ def disabled_skills(call, cwd, home):
             entries.append(dict(skill, path=path, pluginId=owner, enabled=False))
     items = skill_records(entries)
     for item in items:
-        item.update(editable=False, disabledByPlugin=True)
+        item.update(editable=False, disabledByPlugin=not catalog)
     return items
 
 
-def read_skills(executable, cwd, timeout=10, home=None, *, profile=None):
+def read_skills(executable, cwd, timeout=10, home=None, *, profile=None, catalog=False):
     def query(call):
         rows = call("skills/list", {"cwds":[str(cwd)], "forceReload":True})["data"]
         if not rows:
@@ -106,8 +108,13 @@ def read_skills(executable, cwd, timeout=10, home=None, *, profile=None):
         items = skill_records(skill for row in rows for skill in row["skills"])
         if home:
             try:
-                active = {item["_pluginId"] for item in items}
-                items.extend(item for item in disabled_skills(call, cwd, home) if item["_pluginId"] not in active)
+                # In the catalog include manifest-only skills of active plugins
+                # too. Only live entries can ever become editable switches.
+                def identity(item):
+                    return (item["_pluginId"], item["name"]) if catalog else item["_pluginId"]
+                active = {identity(item) for item in items}
+                extra = manifest_skills(call, cwd, home, catalog=catalog)
+                items.extend(item for item in extra if identity(item) not in active)
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 # Optional manifest metadata must not block unrelated skill edits.
                 pass

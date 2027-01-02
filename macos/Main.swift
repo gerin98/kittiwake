@@ -4,9 +4,8 @@ import WebKit
 
 private let checkUI = CommandLine.arguments.contains("--check-ui")
 private let checkProfileTools = checkUI && CommandLine.arguments.contains("--check-profile-tools")
-private let inventoryScripts = ["skills": "skill_inventory.py", "mcps": "mcp_inventory.py",
-                                "plugins": "plugin_inventory.py"]
-private let inventoryChecks = ["skills", "mcps", "plugins"].filter {
+private let inventoryKinds = ["mcps", "skills", "plugins"]
+private let inventoryChecks = inventoryKinds.filter {
   checkUI && CommandLine.arguments.contains("--check-" + $0)
 }
 
@@ -49,8 +48,15 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
   private var view: WKWebView?
   private var dirty = false
   private var pending: String?
-  private var loadingInventories = Set<String>()
-  private var personalSkillFiles = Set<String>()
+  private var loadingInventories = [String: Int]()
+  private let inventoryQueue: OperationQueue = {
+    let queue = OperationQueue()
+    queue.maxConcurrentOperationCount = 4
+    queue.qualityOfService = .userInitiated
+    return queue
+  }()
+  private var personalSkillFiles = [String: String]()
+  private var serverIdentities = [String: String]()
   private var skillIdentities = [String: (preference: String, source: String)]()
   private let skillGroupNames: Set<String> = ["personal", "plugins", "builtin", "other"]
   private var serverFiles = [String: Set<String>]()
@@ -69,13 +75,28 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     set { UserDefaults.standard.set(newValue, forKey: "roleBadges" + homeSuffix) }
   }
   // Groups are app preferences. Server keys stay stable across updates and enabled changes.
+  // WebKit checks can round-trip confirmed moves without writing macOS preferences.
+  private var testMcpKeys = Set<String>()
+  private var testSkillGroups = [String: String]()
   private var customMcpKeys: Set<String> {
-    get { Set(UserDefaults.standard.stringArray(forKey: "customMcpKeys" + homeSuffix) ?? []) }
-    set { UserDefaults.standard.set(newValue.sorted(), forKey: "customMcpKeys" + homeSuffix) }
+    get {
+      if checkUI { return testMcpKeys }
+      return Set(UserDefaults.standard.stringArray(forKey: "customMcpKeys" + homeSuffix) ?? [])
+    }
+    set {
+      if checkUI { testMcpKeys = newValue }
+      else { UserDefaults.standard.set(newValue.sorted(), forKey: "customMcpKeys" + homeSuffix) }
+    }
   }
   private var skillGroups: [String: String] {
-    get { UserDefaults.standard.dictionary(forKey: "skillGroups" + homeSuffix) as? [String: String] ?? [:] }
-    set { UserDefaults.standard.set(newValue, forKey: "skillGroups" + homeSuffix) }
+    get {
+      if checkUI { return testSkillGroups }
+      return UserDefaults.standard.dictionary(forKey: "skillGroups" + homeSuffix) as? [String: String] ?? [:]
+    }
+    set {
+      if checkUI { testSkillGroups = newValue }
+      else { UserDefaults.standard.set(newValue, forKey: "skillGroups" + homeSuffix) }
+    }
   }
   private var startupTimeout: Timer?
   private var theme =
@@ -129,6 +150,7 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     window.isReleasedWhenClosed = false
     window.title = "Kittiwake"
     window.minSize = NSSize(width: 900, height: 600)
+    if checkUI { window.setFrame(NSRect(origin: .zero, size: window.minSize), display: false) }
     window.delegate = self
     window.center()
     loadEditor()
@@ -176,6 +198,7 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     dirty = false
     pending = nil
     loadingInventories.removeAll()
+    serverIdentities.removeAll()
     personalSkillFiles.removeAll()
     skillIdentities.removeAll()
     serverFiles.removeAll()
@@ -319,17 +342,37 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
       if !checkUI { UserDefaults.standard.set(value, forKey: "appearance") }
       return
     }
-    if let script = inventoryScripts[action] {
-      if loadingInventories.insert(action).inserted {
-        loadInventory(action, script: script, scope: body["scope"] as? String ?? "", in: web)
-      }
+    if inventoryKinds.contains(action) || action == "catalog" {
+      let catalog = action == "catalog"
+      guard let id = body["id"] as? Int,
+        let kind = (catalog ? body["kind"] as? String : action), inventoryKinds.contains(kind)
+      else { return }
+      loadInventory(id, kind: kind, catalog: catalog, scope: body["scope"] as? String ?? "", in: web)
       return
     }
     if action == "overview" {
       guard let id = body["id"] as? Int, let scope = body["scope"] as? String,
-        let kind = body["kind"] as? String, inventoryScripts[kind] != nil
+        let kind = body["kind"] as? String, inventoryKinds.contains(kind)
       else { return }
       loadOverview(id, kind: kind, scope: scope, in: web)
+      return
+    }
+    if action == "skillGroup" {
+      guard loadingInventories["catalog.skills"] == nil,
+        let key = body["key"] as? String, let identity = skillIdentities[key],
+        let group = body["group"] as? String, skillGroupNames.contains(group)
+      else { return }
+      // Moving back to the original source restores automatic grouping.
+      skillGroups[identity.preference] = group == identity.source ? nil : group
+      return
+    }
+    if action == "mcpGroup" {
+      guard loadingInventories["catalog.mcps"] == nil,
+        let key = body["key"] as? String, let preference = serverIdentities[key],
+        let group = body["group"] as? String, group == "custom" || group == "installed"
+      else { return }
+      if group == "custom" { customMcpKeys.insert(preference) }
+      else { customMcpKeys.remove(preference) }
       return
     }
     if checkUI && action != "load" { return fail("Unexpected action during the read-only check.") }
@@ -357,33 +400,16 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
       roleBadges[source] = ["icon": icon, "color": color]
       return
     }
-    if action == "skillGroup" {
-      guard !loadingInventories.contains("skills"),
-        let key = body["key"] as? String, let identity = skillIdentities[key],
-        let group = body["group"] as? String, skillGroupNames.contains(group)
-      else { return }
-      // Moving back to the original source restores automatic grouping.
-      skillGroups[identity.preference] = group == identity.source ? nil : group
-      return
-    }
-    if action == "mcpGroup" {
-      guard !loadingInventories.contains("mcps"),
-        let key = body["key"] as? String, serverFiles[key] != nil,
-        let group = body["group"] as? String, group == "custom" || group == "installed"
-      else { return }
-      if group == "custom" { customMcpKeys.insert(key) }
-      else { customMcpKeys.remove(key) }
-      return
-    }
     if action == "revealSkill" || action == "revealMcp" {
       let skill = action == "revealSkill"
-      let allowed = skill ? personalSkillFiles : (serverFiles[body["key"] as? String ?? ""] ?? [])
-      guard let path = body["path"] as? String, allowed.contains(path),
+      let key = body["key"] as? String ?? ""
+      guard let path = body["path"] as? String,
+        skill ? personalSkillFiles[key] == path : serverFiles[key]?.contains(path) == true,
         (try? URL(fileURLWithPath: path).resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
       else {
         web.evaluateJavaScript(skill
           ? "notify('Skill file unavailable. Refresh Skills and try again.')"
-          : "mcpFeedback('File unavailable. Refresh MCPs and try again.')")
+          : "notify('File unavailable. Refresh MCPs and try again.')")
         return
       }
       NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
@@ -432,238 +458,230 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     }
   }
 
-  private func loadInventory(_ kind: String, script: String, scope: String, in web: WKWebView) {
-    let path = scope.isEmpty ? backendDirectory.appendingPathComponent(script).path : editorPath
-    let input = try? JSONSerialization.data(withJSONObject: ["action": kind, "scope": scope])
-    // A read-only inventory refresh can run independently of work in the profile editor.
-    DispatchQueue.global(qos: .userInitiated).async {
-      let response = backend(input ?? Data(), path: path)
+  private func loadInventory(_ id: Int, kind: String, catalog: Bool, scope: String, in web: WKWebView) {
+    let channel = catalog ? "catalog." + kind : kind
+    loadingInventories[channel] = id
+    let message = catalog ? ["action": "catalog", "kind": kind] : ["action": kind, "scope": scope]
+    let input = try? JSONSerialization.data(withJSONObject: message)
+    inventoryQueue.addOperation {
+      let response = backend(input ?? Data(), path: editorPath)
       let payload = try? JSONSerialization.jsonObject(with: Data(response.utf8)) as? [String: Any]
       let skills = payload?["skills"] as? [[String: Any]]
-      let files = skills?.compactMap { skill -> String? in
-        guard skill["category"] as? String == "personal", let path = skill["path"] as? String,
-          path.hasPrefix("/"), URL(fileURLWithPath: path).lastPathComponent == "SKILL.md"
-        else { return nil }
-        return path
-      }
       let servers = payload?["mcps"] as? [[String: Any]]
-      let serverFiles = servers?.reduce(into: [String: Set<String>]()) { files, server in
-        guard let key = server["key"] as? String, !key.isEmpty,
-          let locations = server["locations"] as? [[String: String]]
-        else { return }
-        files[key] = Set(locations.compactMap { $0["path"] }.filter { $0.hasPrefix("/") })
-      }
       DispatchQueue.main.async {
-        guard self.view === web else { return }
-        self.loadingInventories.remove(kind)
-        if let files { self.personalSkillFiles = Set(files) }
-        if let serverFiles { self.serverFiles = serverFiles }
+        // Only the latest request in this view may install group or Finder permissions.
+        guard self.view === web, self.loadingInventories[channel] == id else { return }
+        self.loadingInventories[channel] = nil
         var skillGroups = [String: String]()
-        if kind == "skills" {
-          self.skillIdentities.removeAll()
+        var customKeys = [String]()
+        if kind == "mcps" {
+          var identities = [String: String]()
+          var files = [String: Set<String>]()
+          for server in servers ?? [] {
+            guard let key = server["key"] as? String, !key.isEmpty else { continue }
+            identities[key] = server["groupKey"] as? String ?? key
+            if catalog, let locations = server["locations"] as? [[String: String]] {
+              files[key] = Set(locations.compactMap { $0["path"] }.filter { $0.hasPrefix("/") })
+            }
+          }
+          if catalog {
+            self.serverIdentities = identities
+            self.serverFiles = files
+          }
+          customKeys = self.customMcpKeys.intersection(identities.values).sorted()
+        } else if kind == "skills" {
+          if catalog {
+            self.personalSkillFiles.removeAll()
+            self.skillIdentities.removeAll()
+          }
           let saved = self.skillGroups
           for skill in skills ?? [] {
-            guard let key = skill["key"] as? String, !key.isEmpty,
-              let preference = skill["groupKey"] as? String, !preference.isEmpty,
+            guard let key = skill["key"] as? String, !key.isEmpty else { continue }
+            if catalog, skill["category"] as? String == "personal", let path = skill["path"] as? String,
+              path.hasPrefix("/"), URL(fileURLWithPath: path).lastPathComponent == "SKILL.md" {
+              self.personalSkillFiles[key] = path
+            }
+            guard let preference = skill["groupKey"] as? String, !preference.isEmpty,
               let source = skill["category"] as? String, self.skillGroupNames.contains(source)
             else { continue }
-            self.skillIdentities[key] = (preference, source)
+            if catalog { self.skillIdentities[key] = (preference, source) }
             if let group = saved[preference], self.skillGroupNames.contains(group) {
               skillGroups[key] = group
             }
           }
         }
-        let customKeys = serverFiles.map { self.customMcpKeys.intersection($0.keys).sorted() } ?? []
-        let script = """
-          const data = JSON.parse(response);
-          if (kind === 'skills') window.receiveSkills({...data, skillGroups});
-          else if (kind === 'plugins') window.receivePlugins(data);
-          else window.receiveMcps({...data, customKeys});
-          if (!testing) return true;
-          const get = id => document.getElementById(id);
-          const page = get(kind);
-          if (data.error || page.hidden) return false;
-          const rows = [...page.querySelectorAll('.inventory-row')];
-          const items = data[kind];
-          if (rows.length !== items.length || page.scrollWidth > page.clientWidth + 1) return false;
-          const prefix = kind.slice(0,-1);
-          if (get(prefix+'Scope')?.value !== scope) return false;
-          const skillGroup = item => skillGroups[item.key] || item.category;
-          let checkedCancel = false;
-          for (const [i,item] of items.entries()) {
-            const control = get(prefix+'Switch'+i);
-            const row = control?.closest('.inventory-row');
-            const identity = kind === 'plugins' ? item.name+'@'+item.marketplace : item.name;
-            if (!row || !row.textContent.includes(item.name)
-              || control.getAttribute('aria-label') !== identity
-              || control.getAttribute('aria-checked') !== String(item.enabled)
-              || (row.querySelector('.item-source small')?.textContent === 'Included with Codex') !== item.included) return false;
-            if (kind === 'plugins') {
-              if (row.closest('section')?.dataset.group !== item.category
-                || !row.textContent.includes(item.marketplace)
-                || control.disabled !== (!item.editable || !!data.issues)) return false;
-              get(prefix+'Info'+i).click();
-              const modal = get('modal');
-              if (!modal.open || !modal.textContent.includes(item.name+'@'+item.marketplace)
-                || !(item.skills || []).concat(item.servers || []).every(name => modal.textContent.includes(name))
-                || modal.scrollWidth > modal.clientWidth + 1) return false;
-              get('go').click();
-              continue;
-            }
-            const group = kind === 'skills' ? skillGroup(item) : customKeys.includes(item.key) ? 'custom' : 'installed';
-            if (row.closest('section')?.dataset.group !== group) return false;
-            if (item.disabledByPlugin && (!control.disabled || item.enabled
-              || !row.textContent.includes('Disabled by plugin'))) return false;
-            get(prefix+'Info'+i).click();
-            const dialog = get('modal');
-            if (!dialog.open || get(prefix+'Group'+group)?.getAttribute('aria-pressed') !== 'true'
-              || dialog.scrollWidth > dialog.clientWidth + 1) return false;
-            const alternative = dialog.querySelector('.group-choice button[aria-pressed="false"]:enabled');
-            if (!checkedCancel && alternative) {
-              get(prefix+'Group'+group).click();
-              const confirm = get('groupConfirm');
-              if (confirm.open) return false;
-              alternative.click();
-              if (!confirm.open || !confirm.textContent.includes(item.title || item.name)
-                || confirm.scrollWidth > confirm.clientWidth + 1) return false;
-              get('groupCancel').click();
-              if (confirm.open || !dialog.open || get(prefix+'Group'+group).getAttribute('aria-pressed') !== 'true')
-                return false;
-              checkedCancel = true;
-            }
-            if (kind === 'mcps') {
-              const primary = item.endpoint || item.locations[0]?.path;
-              if (!item.description || !row.textContent.includes(item.description)
-                || (primary && !row.textContent.includes(primary))
-                || (item.endpoint && get('revealMcpRow'+i))) return false;
-              if (!dialog.textContent.includes(item.description) || !dialog.textContent.includes(item.endpoint)
-                || !item.locations.every(loc => dialog.textContent.includes(loc.path) && dialog.textContent.includes(loc.label))
-                || dialog.querySelectorAll('[id^="revealMcpDetail"]').length !== item.locations.length
-                || dialog.querySelectorAll('[id^="copyMcpDetail"]').length !== item.locations.length + Number(!!item.endpoint)) return false;
-            } else if (!!row.querySelector('.skill-file') !== (item.category === 'personal' && !!item.path)) {
-              return false;
-            }
-            get('go').click();
-          }
-          const first = items.findIndex(s => s.editable);
-          if (first >= 0 && !data.issues) {
-            const toggle = () => get(prefix+'Switch'+first);
-            const checked = toggle().getAttribute('aria-checked');
-            toggle().click();
-            if (toggle().getAttribute('aria-checked') === checked || get(prefix+'Edits').hidden) return false;
-            get(prefix+'Review').click();
-            if (!get('modal').open || !get('modal').textContent.includes(items[first].name)
-                || (scope && !get('modal').textContent.includes(scope+'.config.toml'))) return false;
-            get('cancel').click();
-            get(prefix+'Discard').click();
-            if (toggle().getAttribute('aria-checked') !== checked || !get(prefix+'Edits').hidden) return false;
-            if (scope && kind === 'mcps' && !items.some(s => !s.editable && s.enabled)) {
-              get('mcpOnly'+first).click();
-              if (items.some((s,i) => get('mcpSwitch'+i).getAttribute('aria-checked') !== String(i === first)))
-                return false;
-              get('mcpDiscard').click();
-            }
-          }
-          if (kind === 'plugins') {
-            const select = get('pluginSource');
-            for (const state of ['enabled','disabled','all']) {
-              select.value = state;
-              select.dispatchEvent(new Event('change'));
-              const expected = items.filter(s => state === 'all' || s.enabled === (state === 'enabled'));
-              if (page.querySelectorAll('.plugin-row').length !== expected.length) return false;
-            }
-            return true;
-          }
-          if (kind === 'mcps') {
-            const select = get('mcpSource');
-            for (const option of Array.from(select.options, o => o.value)) {
-              select.value = option;
-              select.dispatchEvent(new Event('change'));
-              for (const group of ['custom', 'installed', 'all']) {
-                get('mcpFilter'+group).click();
-                const expected = items.filter(s => (option === 'all' || s.category === option)
-                  && (group === 'all' || customKeys.includes(s.key) === (group === 'custom')));
-                if (page.querySelectorAll('.mcp-row').length !== expected.length
-                  || expected.some(s => !get('mcpSwitch'+items.indexOf(s)))) return false;
-              }
-            }
-            if (scope) {
-              get('overviewNav').click();
-              const overview = get('overview');
-              if (overview.hidden || get('overviewScope').value !== scope || get('overviewCompare').value !== '') return false;
-              await new Promise(resolve => {
-                const observer = new MutationObserver(() => {
-                  if (overview.getAttribute('aria-busy') !== 'false') return;
-                  observer.disconnect();
-                  resolve();
-                });
-                observer.observe(overview, {attributes:true, attributeFilter:['aria-busy']});
-              });
-              for (const name of ['Mcps', 'Skills', 'Plugins', 'Roles']) {
-                get('overview'+name).click();
-                if (!get('overviewWarning').hidden || !get('overview'+name).querySelector('b')
-                  || overview.scrollWidth > overview.clientWidth + 1) return false;
-                if (name === 'Mcps' && Number(get('overviewMcps').querySelector('b').textContent)
-                  !== items.filter(s => s.enabled).length) return false;
-              }
-              get('overviewBack').click();
-              if (!overview.hidden || get('editor').hidden) return false;
-            }
-            return true;
-          }
-          const files = [...document.querySelectorAll('.skill-file code')].map(el => el.textContent);
-          const personal = data.skills.filter(s => s.category === 'personal' && s.path);
-          const complete = rows.length === data.skills.length && files.length === personal.length
-            && personal.every(s => files.includes(s.path))
-            && data.skills.every(s => rows.some(row => row.textContent.includes(s.name)));
-          if (!complete) return false;
-          for (const group of ['personal','plugins','builtin','other']) {
-            const expected = data.skills.filter(s => skillGroup(s) === group);
-            if (!expected.length && group === 'other') continue;
-            get('filter'+group).click();
-            if (page.querySelectorAll('.skill-row').length !== expected.length ||
-              expected.some(s => !get('skillSwitch'+items.indexOf(s)))) return false;
-          }
-          if (personal.length) {
-            get('filter'+skillGroup(personal[0])).click();
-            const input = document.getElementById('skillSearch');
-            input.value = personal[0].path;
-            input.dispatchEvent(new Event('input'));
-            if (!document.querySelector('.skill-file button[title="Copy path"]')
-              || !document.querySelector('.skill-file button[title="Show in Finder"]')) return false;
-          }
-          return true;
-          """
         web.callAsyncJavaScript(
-          script, arguments: ["response": response, "testing": checkUI, "kind": kind, "scope": scope,
-                              "customKeys": customKeys, "skillGroups": skillGroups],
+          "window.receiveInventory(id, {...JSON.parse(response), customKeys, skillGroups})",
+          arguments: ["response": response, "id": id, "customKeys": customKeys, "skillGroups": skillGroups],
           in: nil, in: .page
         ) { result in
-          guard self.view === web else { return }
-          if checkUI {
-            guard (try? result.get() as? Bool) == true else {
-              return self.fail("The \(kind) page did not match the Codex inventory.")
-            }
-            if kind == "skills" {
-              print("WebKit displayed \(skills?.count ?? 0) skills and \(self.personalSkillFiles.count) personal file paths.")
-            } else if kind == "mcps" {
-              print("WebKit verified MCP details and source filters for \(customKeys.count) Custom and \((servers?.count ?? 0) - customKeys.count) Installed servers.")
-            } else {
-              print("WebKit verified installed plugins, details, status filters and switches.")
-            }
-            if let next = inventoryChecks.drop(while: { $0 != kind }).dropFirst().first {
-              web.evaluateJavaScript("document.getElementById('\(next)Nav').click()")
-              return
-            }
-            self.finishUICheck()
-            return
-          }
-          if case .failure = result {
-            let receiver = "receive" + kind.capitalized
-            web.evaluateJavaScript("window.\(receiver)({error:'Couldn’t display the list. Try again.'})")
+          if case .failure = result, self.view === web {
+            web.evaluateJavaScript("window.receiveInventory(\(id), {error:'Couldn’t display the list. Try again.'})")
           }
         }
       }
+    }
+  }
+
+  private func checkInventories(in web: WKWebView) {
+    startupTimeout = Timer.scheduledTimer(withTimeInterval: 65, repeats: false) { _ in
+      self.fail("Inventory check timed out.")
+    }
+    let script = """
+      const get = id => document.getElementById(id);
+      const ready = node => new Promise(resolve => {
+        if (node.getAttribute('aria-busy') === 'false') return resolve();
+        const observer = new MutationObserver(() => {
+          if (node.getAttribute('aria-busy') !== 'false') return;
+          observer.disconnect();
+          resolve();
+        });
+        observer.observe(node, {attributes:true, attributeFilter:['aria-busy']});
+      });
+      const fits = node => node.scrollWidth <= node.clientWidth + 1;
+      const fail = message => { throw new Error(message) };
+      try {
+        window.setTheme(profile ? 'dark' : 'light');
+        get('plus').click();
+        const limit = get('limit').value;
+        let changes = 0;
+        for (const kind of kinds) {
+          const prefix = kind.slice(0,-1);
+          get(kind+'Tab').click();
+          const results = get(prefix+'Results');
+          await ready(results);
+          const list = inventories[kind];
+          const items = list.items;
+          if (!items || list.error || get(kind).hidden || get(prefix+'Scope')
+            || results.querySelectorAll('.inventory-row').length !== items.length
+            || !fits(get(kind)) || !fits(get('editor'))) fail(kind+' inventory or layout');
+          for (const [i,item] of items.entries()) {
+            const control = get(prefix+'Switch'+i);
+            const row = control?.closest('.inventory-row');
+            if (!row || !row.textContent.includes(item.title || item.name)
+              || !control.getAttribute('aria-label')?.includes(item.name)
+              || control.getAttribute('aria-checked') !== String(item.enabled)
+              || control.disabled !== (!item.editable || !!list.issues)
+              || (item.plugin && !row.querySelector('.skill-plugin'))
+              || (item.disabledByPlugin && !row.textContent.includes('Disabled by plugin'))) fail(kind+' switch');
+          }
+          get(prefix+'Filter').click();
+          for (const group of Object.keys(list.groups)) {
+            const button = get(list.filterId(group));
+            if (!button) continue;
+            button.click();
+            if (results.querySelectorAll('.inventory-row').length !== items.filter(s=>list.groupFor(s)===group).length)
+              fail(kind+' group');
+          }
+          get(list.filterId('all')).click();
+          const source = get(prefix+'Source');
+          if (source) {
+            for (const option of [...source.options]) {
+              source.value = option.value;
+              source.dispatchEvent(new Event('change'));
+              if (results.querySelectorAll('.inventory-row').length !== items.filter(s=>list.matchesSource(s)).length)
+                fail(kind+' source');
+            }
+            source.value = 'all';
+            source.dispatchEvent(new Event('change'));
+          }
+          const first = items.findIndex(item => item.editable);
+          if (first !== -1 && !list.issues) {
+            if (get(prefix+'More'+first)) fail('Unexpected row menu');
+            if (kind === 'mcps' && profile && !list.onlyServerBlocker()) {
+              get('mcpOnly').click();
+              get('onlyServer').value = String(first);
+              get('go').click();
+              if (items.some((s,i)=>get('mcpSwitch'+i).getAttribute('aria-checked')!==String(i===first)))
+                fail('Only this server');
+              if (!get('toolDiscard').hidden) get('toolDiscard').click();
+            }
+            get(prefix+'Switch'+first).click();
+            changes++;
+            if (get('toolReview').textContent !== 'Review tools ('+changes+')' || get('toolReview').hidden
+              || get(kind+'Pending').textContent !== '1' || get('draftMark').hidden) fail(kind+' pending edits');
+          }
+          const last = get(prefix+'Info'+(items.length-1));
+          if (last) {
+            last.focus();
+            get(kind).scrollTop = get(kind).scrollHeight;
+          }
+          const scroll = get(kind).scrollTop;
+          if (last) last.click();
+          else get(kind+'Nav').click();
+          await ready(get('catalog'));
+          const pane = get('catalogDetails');
+          const records = catalog.lists.get(kind);
+          if (get('catalog').hidden || !get('editor').hidden || get(kind+'Nav').getAttribute('aria-current') !== 'page'
+            || get('draftMark').hidden || records.error && !records.items.length
+            || get('catalog').querySelector('[role="switch"], .group-choice, .inherit, .primary')
+            || !fits(get('catalog')) || !fits(get('catalogList'))) fail(kind+' catalog layout');
+          for (const [i,item] of records.items.entries()) {
+            get('catalogItem'+i).click();
+            if (!pane.textContent.includes(item.name) || !fits(pane)) fail(kind+' detail');
+            if (kind === 'mcps' && (pane.querySelectorAll('[id^="revealMcp"]').length !== item.locations.length
+              || pane.querySelectorAll('[id^="copyMcp"]').length !== item.locations.length+Number(!!item.endpoint)))
+              fail('MCP locations');
+            if (kind === 'skills' && !!get('revealSkill0') !== (item.category === 'personal' && !!item.path))
+              fail('Skill location');
+          }
+          const edit = get('catalogEdit');
+          if (edit.hidden !== (kind === 'plugins')) fail(kind+' edit groups');
+          if (!edit.hidden && records.items.length) {
+            // Prefer a profile definition whose catalog and preference keys differ.
+            const scoped = records.items.findIndex(item => item.profile && item.groupKey);
+            if (scoped >= 0) get('catalogItem'+scoped).click();
+            edit.click();
+            if (!pane.querySelector('.group-choice') || !fits(pane)) fail(kind+' group layout');
+            const move = pane.querySelector('.group-choice [aria-pressed="false"]:enabled');
+            if (move) {
+              move.click();
+              if (!get('groupConfirm').open) fail('Missing group confirmation');
+              get('groupCancel').click();
+              if (profile) {
+                const key = catalog.selected.key;
+                const destination = move.id.slice((prefix+'Group').length);
+                move.click();
+                get('groupMove').click();
+                edit.click();
+                get('catalogRefresh').click();
+                await ready(get('catalog'));
+                if (catalog.selected?.key !== key || list.groupFor(catalog.selected) !== destination)
+                  fail(kind+' group did not survive refresh');
+              }
+            }
+            if (catalog.editing) edit.click();
+            if (pane.querySelector('.group-choice')) fail('Did not finish editing groups');
+          }
+          get('currentNav').click();
+          if (get(kind).hidden || get('limit').value !== limit || get(kind).scrollTop !== scroll
+            || (last && document.activeElement?.id !== last.id)) fail('Catalog changed the draft or position');
+        }
+        if (changes) get('toolDiscard').click();
+        if (profile && kinds.includes('mcps')) {
+          get('overviewNav').click();
+          await ready(get('overview'));
+          if (!get('overviewScope').value || get('overviewCompare').value !== '') fail('Overview scope');
+          for (const name of ['Mcps','Skills','Plugins','Roles']) {
+            get('overview'+name).click();
+            if (!get('overviewWarning').hidden || !get('overview'+name).querySelector('b')
+              || !fits(get('overview'))) fail('Overview '+name);
+          }
+          get('currentNav').click();
+        }
+        get('agentsTab').click();
+        if (get('limit').value !== limit || get('save').hidden) fail('Lost agent edits');
+        get('reset').click();
+        return '';
+      } catch (error) { return error.message; }
+      """
+    web.callAsyncJavaScript(script, arguments: ["kinds": inventoryChecks, "profile": checkProfileTools],
+                            in: nil, in: .page) { result in
+      guard self.view === web else { return }
+      guard let error = try? result.get() as? String else { return self.fail("Could not check tool views.") }
+      if !error.isEmpty { return self.fail("WebKit check failed: " + error) }
+      print("WebKit verified compact switches, filters, draft isolation and catalog group controls.")
+      self.finishUICheck()
     }
   }
 
@@ -837,7 +855,7 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
           if (chosenTheme() !== value || (value !== 'system' && document.documentElement.dataset.appearance !== value))
             return {error:"The appearance controls did not apply the selected theme."};
         }
-        get('back').click();
+        get('currentNav').click();
         if (get('limit').value !== limit || !visible(get('save')) || visible(get('settings')))
           return {error:"Settings navigation did not preserve edits."};
         get('reset').click();
@@ -869,13 +887,7 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         self.startupTimeout = nil
         if checkUI {
           print("WebKit rendered \(info?["profiles"] ?? 0) configurations, \(info?["models"] ?? 0) models and \(info?["roles"] ?? 0) specialists. Icon library, creation, removal, help, settings and theme checks passed.")
-          if let first = inventoryChecks.first {
-            self.startupTimeout = Timer.scheduledTimer(withTimeInterval: 50, repeats: false) { _ in
-              self.fail("Inventory check timed out.")
-            }
-            web.evaluateJavaScript("document.getElementById('\(first)Nav').click()")
-            return
-          }
+          if !inventoryChecks.isEmpty { return self.checkInventories(in: web) }
           self.finishUICheck()
         }
       }
