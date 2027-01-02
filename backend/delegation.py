@@ -1,6 +1,4 @@
 """Manage only the opt-in Kittiwake section of global Codex instructions."""
-import tomllib
-
 from backend import EditorError
 
 PATH = "AGENTS.md"
@@ -12,30 +10,22 @@ def enabled(files):
     return START in files.get(PATH, b"")
 
 
-def section(files):
-    lines = [
-        "## Automatic specialist delegation",
-        "",
-        "When delegation would improve the result, use a matching specialist available",
-        "in the active session. Follow explicit delegation rules first. Use the active",
-        "profile’s descriptions for private roles and overrides. Subagents should",
-        "complete their assignments directly without spawning more agents.",
-    ]
-    shared = []
-    for path, content in files.items():
-        if path.startswith("agents/") and content is not None:
-            role = tomllib.loads(content.decode())
-            description = " ".join(role.get("description", "").split())
-            description = description.replace("<", "&lt;").replace(">", "&gt;")
-            shared.append(f"- `{role['name']}`" + (f" — {description}" if description else ""))
-    if shared:
-        lines.extend(["", "Shared specialists", "", *sorted(shared)])
-    return START + b"\n" + "\n".join(lines).encode() + b"\n" + END
+def section():
+    # Codex already supplies specialist descriptions for the active profile.
+    return b"\n".join((
+        START,
+        b"## Automatic specialist delegation",
+        b"",
+        b"Follow explicit delegation rules first. When helpful, use a matching",
+        b"specialist available in this session. Subagents should complete their",
+        b"assignments without delegating further.",
+        END,
+    ))
 
 
 def update(files, active):
     original = files.get(PATH, b"")
-    block = section(files) if active else b""
+    block = section() if active else b""
     if START not in original and END not in original:
         if not active:
             return files.get(PATH)

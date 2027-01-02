@@ -78,13 +78,13 @@ Click ⓘ beside **Subagent defaults** or **Specialists** for examples based on 
 
 ### Automatic delegation
 
-In **Global defaults → Specialists**, turn on **Automatically delegate to specialists**. Choose **Review changes**, expand **Generated AGENTS.md section** and confirm. This optional setting asks Codex to choose a relevant specialist when it would help. Start a new session to use it. Subagents consume additional tokens.
+In **Global defaults → Specialists**, turn on **Ask Codex to use specialists when helpful**. Choose **Review changes**, expand **Generated AGENTS.md section** and confirm. Start a new session to use it. Subagents consume additional tokens.
 
-Kittiwake keeps a marked section in your Codex home’s `AGENTS.md`. It lists shared names and descriptions. Private specialists and overrides use the active profile’s definitions. Keep your own rules outside the markers. They take precedence.
+Kittiwake adds a short rule to your Codex home’s `AGENTS.md` for all profiles. Codex uses the specialist descriptions already available in the active session, including private roles and overrides. Keep your own delegation rules outside Kittiwake’s markers. They take precedence.
 
-- Saving a shared role updates the list in the same review and undo step. Changes that only affect models or effort leave the list unchanged.
-- After editing a shared description outside the app, choose **Reload settings** and **Review AGENTS.md update** in Global defaults. No background service runs.
-- To stop syncing, clear the checkbox and review the removal. Kittiwake deletes the file if it contains only the generated section. **Undo last save** restores it.
+If an earlier version listed shared specialists in `AGENTS.md`, choose **Review AGENTS.md update** and confirm to replace that list with the short rule. Adding, editing or removing specialists leaves the file alone.
+
+To remove Kittiwake’s rule, clear the checkbox and confirm the removal. Your own instructions, specialist roles and Ultra’s proactive delegation still apply. Kittiwake deletes the file if it contains only the generated section. **Undo last save** restores the previous version.
 
 ### Create a specialist
 
@@ -115,7 +115,7 @@ Colors adapt to the theme. Profiles that share a definition file share its icon.
 | Curved arrow | Removes a local override and restores the global definition. |
 | Link | Opens a shortcut to the global settings for an inherited role. Codex cannot hide a single inherited role in one profile. |
 
-**Restore** cancels a pending removal. To proceed, choose **Review changes**, check the affected profiles and files, then choose **Confirm removal**. You can discard a new, unsaved role directly. If you use [automatic delegation](#automatic-delegation), the shared list updates with the removal. Check your own rules for references to the removed role.
+**Restore** cancels a pending removal. To proceed, choose **Review changes**, check the affected profiles and files, then choose **Confirm removal**. You can discard a new, unsaved role directly. Check your own rules for references to the removed role.
 
 ## Reload, discard and undo
 

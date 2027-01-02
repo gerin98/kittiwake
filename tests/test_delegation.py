@@ -10,6 +10,18 @@ from tests import test_specialists as fixtures
 
 START = b"<!-- Kittiwake:delegation:start -->"
 END = b"<!-- Kittiwake:delegation:end -->"
+LEGACY = START + """
+## Automatic specialist delegation
+
+When delegation would improve the result, use a matching specialist available
+in the active session. Follow explicit delegation rules first. Use the active
+profile’s descriptions for private roles and overrides. Subagents should
+complete their assignments directly without spawning more agents.
+
+Shared specialists
+
+- `code_explorer` — Trace dependencies.
+""".encode() + END
 
 
 class DelegationTests(unittest.TestCase):
@@ -37,60 +49,66 @@ class DelegationTests(unittest.TestCase):
         self.assertEqual(self.preview(), ["AGENTS.md"])
         saved = self.save(overwrite=True)
         self.assertTrue(self.profile(saved, "")["autoDelegate"])
-        self.assertIn("code_explorer", self.guide.read_text())
-        self.assertIn("Trace dependencies.", self.guide.read_text())
-        self.assertNotIn("Cite the actual callers.", self.guide.read_text())
+        guidance = self.guide.read_text()
+        self.assertIn("## Automatic specialist delegation", guidance)
+        self.assertNotIn("Shared specialists", guidance)
+        self.assertNotIn("code_explorer", guidance)
+        self.assertNotIn("Trace dependencies.", guidance)
+        self.assertNotIn("Cite the actual callers.", guidance)
         self.select("")
         self.assertTrue(self.draft["autoDelegate"])
+        self.assertFalse(self.draft["delegationStale"])
         self.assertEqual(self.preview(), [])
         self.undo(saved["revision"])
         self.assertEqual(self.files(), original)
 
-    def test_global_add_refresh_remove_preserves_surrounding_text(self):
+    def test_legacy_list_requires_review_and_undo_restores_surrounding_text(self):
         prefix = "# Private instructions\r\nKeep this line — local only.\r\n\r\n".encode()
         suffix = b"\n\n# Next section\nNo trailing newline"
-        self.guide.write_bytes(prefix)
+        original = prefix + LEGACY + suffix
+        self.guide.write_bytes(original)
         self.select("")
-        saved = self.enable()
-        self.assertNotIn("Keep this line", json.dumps(saved))
-        managed = self.guide.read_bytes()
-        managed = managed[managed.index(START):managed.index(END) + len(END)]
-        self.guide.write_bytes(prefix + managed + suffix)
-        self.select("")
-        self.add()
-        preview = request(self.home, dict(action="preview", profile=self.draft,
-                                         revision=self.revision, overwrite=True))
-        self.assertIn("AGENTS.md", preview["files"])
-        self.assertIn(fixtures.NAME, preview["delegation"])
-        self.assertNotIn("Keep this line", json.dumps(preview))
-        self.assertNotIn("No trailing newline", json.dumps(preview))
-        self.save(overwrite=True)
-        updated = self.guide.read_bytes()
-        self.assertIn(preview["delegation"].encode(), updated)
-        self.assertEqual(updated.count(START), 1)
-        self.assertTrue(updated.startswith(prefix + START))
-        self.assertTrue(updated.endswith(END + suffix))
-        self.assertIn(fixtures.NAME, self.guide.read_text())
-        self.assertNotIn("Inspect “release”", self.guide.read_text())
-
-        self.shared.write_text(self.shared.read_text().replace("regressions", "compatibility"))
-        self.select("")
+        self.assertTrue(self.draft["autoDelegate"])
         self.assertTrue(self.draft["delegationStale"])
         self.draft["refreshDelegation"] = True
-        self.assertIn("AGENTS.md", self.preview())
-        self.save(overwrite=True)
-        self.assertIn("compatibility", self.guide.read_text())
-        self.assertNotIn("regressions", self.guide.read_text())
+        preview = request(self.home, dict(action="preview", profile=self.draft,
+                                         revision=self.revision, overwrite=True))
+        self.assertEqual(preview["files"], ["AGENTS.md"])
+        self.assertEqual(self.guide.read_bytes(), original)
+        self.assertIn("## Automatic specialist delegation", preview["delegation"])
+        self.assertNotIn("code_explorer", preview["delegation"])
+        self.assertNotIn("Trace dependencies.", preview["delegation"])
+        self.assertNotIn("Keep this line", json.dumps(preview))
+        self.assertNotIn("No trailing newline", json.dumps(preview))
+        saved = self.save(overwrite=True)
+        self.assertNotIn("Keep this line", json.dumps(saved))
+        self.assertEqual(self.guide.read_bytes(), prefix + preview["delegation"].encode() + suffix)
+        self.assertFalse(self.profile(saved, "")["delegationStale"])
+        restored = self.undo(saved["revision"])
+        self.assertEqual(self.guide.read_bytes(), original)
+        self.assertTrue(self.profile(restored, "")["delegationStale"])
 
+    def test_legacy_list_untouched_by_settings_and_specialist_saves(self):
+        original = LEGACY + b"\n"
+        self.guide.write_bytes(original)
+        self.select("")
+        self.draft["limit"] += 1
+        self.assertNotIn("AGENTS.md", self.preview())
+        self.save(overwrite=True)
+        self.assertEqual(self.guide.read_bytes(), original)
+        self.select("")
+        self.add()
+        self.assertNotIn("AGENTS.md", self.preview())
+        self.save(overwrite=True)
+        self.assertTrue(self.shared.is_file())
+        self.assertEqual(self.guide.read_bytes(), original)
         self.select("")
         next(r for r in self.draft["roles"] if r["name"] == fixtures.NAME)["remove"] = True
-        self.assertIn("AGENTS.md", self.preview())
-        before = self.guide.read_bytes()
+        self.assertNotIn("AGENTS.md", self.preview())
         saved = self.save(overwrite=True)
-        self.assertEqual(self.guide.read_bytes(), prefix + managed + suffix)
-        self.undo(saved["revision"])
-        self.assertEqual(self.guide.read_bytes(), before)
-        self.assertTrue(self.shared.is_file())
+        self.assertFalse(self.shared.exists())
+        self.assertEqual(self.guide.read_bytes(), original)
+        self.assertTrue(self.profile(saved, "")["delegationStale"])
 
     def test_disable_and_undo_generated_only_file(self):
         self.enable()
@@ -109,6 +127,7 @@ class DelegationTests(unittest.TestCase):
         self.enable()
         self.guide.write_bytes(self.guide.read_bytes().replace(b"\n", b"\r\n"))
         self.select("")
+        self.assertFalse(self.draft["delegationStale"])
         self.draft["autoDelegate"] = False
         self.save(overwrite=True)
         self.assertFalse(self.guide.exists())
@@ -121,6 +140,18 @@ class DelegationTests(unittest.TestCase):
         self.select("")
         self.draft["autoDelegate"] = False
         self.save(overwrite=True)
+        self.assertEqual(self.guide.read_bytes(), original)
+
+    def test_disable_legacy_list_without_refreshing_it(self):
+        rules = b"# My rules\nUse code_explorer for tracing.\n"
+        original = rules + b"\n\n" + LEGACY + b"\n"
+        self.guide.write_bytes(original)
+        self.select("")
+        self.draft["autoDelegate"] = False
+        saved = self.save(overwrite=True)
+        self.assertFalse(self.profile(saved, "")["autoDelegate"])
+        self.assertEqual(self.guide.read_bytes(), rules)
+        self.undo(saved["revision"])
         self.assertEqual(self.guide.read_bytes(), original)
 
     def test_disable_keeps_appended_and_original_instructions_on_separate_lines(self):
@@ -156,12 +187,17 @@ class DelegationTests(unittest.TestCase):
     def test_no_specialists_keeps_opt_in_for_next_addition(self):
         self.draft["roles"][0]["remove"] = True
         self.enable()
+        before = self.guide.read_bytes()
         self.assertNotIn("code_explorer", self.guide.read_text())
         self.select("")
         self.assertTrue(self.draft["autoDelegate"])
         self.add()
+        self.assertNotIn("AGENTS.md", self.preview())
         self.save(overwrite=True)
-        self.assertIn(fixtures.NAME, self.guide.read_text())
+        self.assertEqual(self.guide.read_bytes(), before)
+        self.shared.write_text(self.shared.read_text().replace("regressions", "compatibility"))
+        self.select("")
+        self.assertFalse(self.draft["delegationStale"])
 
     def test_journal_failure_rolls_back_guide_and_specialist(self):
         def fail_on_journal(path, before, after):
@@ -179,7 +215,7 @@ class DelegationTests(unittest.TestCase):
     def test_stale_preview_and_undo_preserve_external_edits(self):
         self.enable()
         self.select("")
-        self.add()
+        self.draft["autoDelegate"] = False
         self.assertIn("AGENTS.md", self.preview())
         self.guide.write_bytes(self.guide.read_bytes() + b"\nNew user rule\n")
         before = self.files()
@@ -205,7 +241,8 @@ class DelegationTests(unittest.TestCase):
 
     def reject_enable(self):
         self.select("")
-        self.add()
+        if self.draft["autoDelegate"]:
+            self.draft["refreshDelegation"] = True
         before = self.files()
         with self.assertRaises(EditorError):
             self.enable()

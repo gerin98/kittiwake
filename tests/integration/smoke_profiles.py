@@ -135,7 +135,8 @@ def run(home):
     for args in ([], ["-p", "everyday"]):
         prompt = cli(home, *args, "debug", "prompt-input")
         assert "Automatic specialist delegation" in prompt
-        assert "Trace the current code path." in prompt
+        # The native specialist description should appear only in the role definition.
+        assert prompt.count("Trace the current code path.") == 1
     request(home, dict(action="undo", revision=saved["revision"]))
     assert not (home/"AGENTS.md").exists()
 
