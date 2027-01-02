@@ -8,6 +8,9 @@ __pycache__/
 .venv/
 .DS_Store
 
+# Local implementation plans and mockups.
+/docs/plans/
+
 # Local Codex state, including credentials and reversible saves.
 .codex/
 .agents/

@@ -89,7 +89,10 @@ const overview = {
       </header>
       <div class="tool-scope">
         <label>Profile<select id="overviewScope"></select></label>
-        <label id="overviewComparison">Compare with<select id="overviewCompare"></select></label>
+        <div class="actions" id="overviewComparison">
+          <label>Compare<button id="overviewCompareToggle" class="item-switch" role="switch" aria-controls="overviewCompare"></button></label>
+          <select id="overviewCompare" aria-label="Compare with"></select>
+        </div>
       </div>
       <div class="overview-cards" role="group" aria-label="Context categories">
         ${Object.keys(overviewCategories).map(key => `<button id="overview${title(key)}"></button>`).join('')}
@@ -115,7 +118,7 @@ const overview = {
   open() {
     const selected = p.name
     this.scope = installed(selected) ? selected : ''
-    this.compare = this.scope ? '' : state.profiles[1]?.name
+    this.compare = undefined
     this.selectKind(this.kind)
     $('overviewHint').textContent = dirty() || hasSwitchChanges()
       ? 'Saved settings only. Pending edits are excluded.' : 'Saved settings for new sessions'
@@ -128,7 +131,22 @@ const overview = {
       this.scope = event.target.value
       this.selectProfiles()
     }
-    $('overviewCompare').onchange = event => {
+    $('overviewComparison').hidden = state.profiles.length < 2
+    const picker = $('overviewCompare')
+    const showPicker = show => {
+      picker.hidden = !show
+      $('overviewCompareToggle').setAttribute('aria-checked', String(show))
+    }
+    showPicker(false)
+    click('overviewCompareToggle', () => {
+      showPicker(picker.hidden)
+      if (picker.hidden && this.compare !== undefined) {
+        this.compare = undefined
+        this.differences = $('overviewDifferences').checked = false
+        this.selectProfiles()
+      }
+    })
+    picker.onchange = event => {
       this.compare = event.target.value
       this.selectProfiles()
     }
@@ -170,15 +188,18 @@ const overview = {
       `<option value="${esc(name)}">${esc(title(name))}</option>`).join('')
     $('overviewScope').innerHTML = options()
     $('overviewScope').value = this.scope
-    $('overviewCompare').innerHTML = options(this.scope)
-    $('overviewCompare').value = this.compare ?? ''
-    $('overviewComparison').hidden = $('overviewFilter').hidden = this.compare === undefined
+    // The empty string is a real choice (Global defaults), distinct from the prompt.
+    $('overviewCompare').innerHTML = '<option disabled selected>Choose a profile…</option>'+options(this.scope)
+    const comparing = this.compare !== undefined
+    if (comparing) $('overviewCompare').value = this.compare
+    $('overviewFilter').hidden = !comparing
+    $('overviewTable').className = comparing ? 'comparing' : ''
     $('overviewTable').scrollTop = 0
     this.read()
     this.render()
   },
 
-  // Include Global defaults for provenance even when comparing two named profiles.
+  // Include Global defaults to identify inherited settings even in single-profile view.
   // Bound concurrent CLI work even on rapid profile switches.
   // A reply holds its original cache entry, so refresh can detach stale reads safely.
   read() {
@@ -246,7 +267,7 @@ const overview = {
     for (const [name, result] of [[scope,first],[compare,second]]) {
       if (result?.error) issues.push(title(name)+' — '+result.error)
     }
-    if (scope && compare && defaults?.error) issues.push('Couldn’t verify inheritance. '+defaults.error)
+    if (scope && compare !== '' && defaults?.error) issues.push('Couldn’t verify inheritance. '+defaults.error)
     $('overviewWarning').hidden = !issues.length
     $('overviewWarning').textContent = issues.join(' ')
     const comparison = comparing ? `<th>${esc(title(compare))}</th>` : ''
