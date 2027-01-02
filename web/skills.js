@@ -1,6 +1,6 @@
 'use strict'
 
-// Each user-wide list keeps its own search, staged switches and in-flight refresh.
+// Group preferences and filters follow the tool. Switch drafts belong to a profile.
 const sources = {
   personal: {name:'Personal', icon:'user'},
   plugins: {name:'Plugins', icon:'plugin'},
@@ -39,9 +39,32 @@ class Inventory {
     this.loading = false
     this.error = ''
     this.issues = 0
-    this.changes = new Map()
+    this.scope = ''
+    this.drafts = new Map()
   }
 
+  get changes() {
+    if (!this.drafts.has(this.scope)) this.drafts.set(this.scope, new Map())
+    return this.drafts.get(this.scope)
+  }
+  get hasChanges() { return [...this.drafts.values()].some(draft => draft.size) }
+  get fresh() { return !!this.scope && !installed(this.scope) }
+  setScope(name) {
+    if (name === this.scope) return
+    this.scope = name
+    this.invalidate(true)
+  }
+  enabled(item) {
+    const change = this.changes.get(item.key)
+    return change ? change.enabled ?? item.globalEnabled : item.enabled
+  }
+  stage(item, enabled, pin = false) {
+    if (enabled === item.enabled && !(pin && !item.overridden)) this.changes.delete(item.key)
+    else this.changes.set(item.key, {enabled, name:item.name})
+  }
+  payload(name) {
+    return [...this.drafts.get(name)].map(([key, change]) => ({key, enabled:change.enabled}))
+  }
   element(suffix) { return $(this.prefix+suffix) }
   filterId(key) { return (this.id === 'skills' ? 'filter' : this.prefix+'Filter')+key }
   defaultGroup(item) { return this.id === 'mcps' ? 'installed' : item.category }
@@ -56,7 +79,7 @@ class Inventory {
 
   nav() {
     return `<button id="${this.id}Nav">${icon(this.glyph)}<span>${this.title}</span>
-      <b id="${this.prefix}Mark" aria-label="Unsaved changes" ${this.changes.size ? '' : 'hidden'}>•</b></button>`
+      <b id="${this.prefix}Mark" aria-label="Unsaved changes" ${this.hasChanges ? '' : 'hidden'}>•</b></button>`
   }
 
   html() {
@@ -69,8 +92,12 @@ class Inventory {
           <button id="${this.id}Back" class="library-back">${icon('back')}<span>Back to ${esc(title(p.name))}</span></button>
         </div>
       </header>
-      <div class="inventory-toolbar">
-        <div class="skill-tools">
+      <div class="inventory-toolbar" id="${k}Toolbar">
+        ${this.id === 'plugins' ? '' : `<div class="tool-scope">
+          <label>Profile<select id="${k}Scope" aria-label="Profile for ${this.noun} switches"></select></label>
+          <small id="${k}ScopeHint"></small>
+        </div>`}
+        <div class="skill-tools" id="${k}Tools">
           <div id="${k}Filters" class="segments" role="group" aria-label="Filter by group"></div>
           ${this.id === 'mcps' ? '<select id="mcpSource" aria-label="Filter MCP servers by source"></select>' : ''}
           ${this.id === 'plugins' ? '<select id="pluginSource" aria-label="Filter plugins by saved state"></select>' : ''}
@@ -85,12 +112,22 @@ class Inventory {
         </div>
       </div>
       <p class="inventory-warning" id="${k}Warning" role="alert" hidden></p>
-      <div id="${k}Results"></div>
+      <div id="${k}Results" class="inventory-results"></div>
     </main>`
   }
 
   open() {
     click(this.id+'Back', () => showPage('editor'))
+    if (this.element('Scope')) this.element('Scope').onchange = event => {
+      const name = event.target.value
+      if (working || name === this.scope || (!installed(name) && name !== p.name)) return
+      // Keep the rendered list for visual continuity only. setToolScope still
+      // drops its data immediately, including on rapid consecutive switches.
+      if (this.items) this.element('Results').inert = true
+      setToolScope(name)
+      if (this.loading) this.render()
+      else this.refresh()
+    }
     click('refresh'+this.title, () => {
       if (this.changes.size) popup('Discard changes and refresh?',
         '<p>This will discard the pending switches on this page. Saved settings will stay unchanged.</p>',
@@ -121,7 +158,7 @@ class Inventory {
   }
 
   invalidate(keepChanges = false) {
-    if (!keepChanges) this.changes.clear()
+    if (!keepChanges) this.drafts.clear()
     this.items = null
     this.expected = null
     this.invalidated = this.loading
@@ -134,7 +171,9 @@ class Inventory {
     this.loading = true
     this.error = ''
     if (page === this.id) this.render()
-    send({action:this.id})
+    // An uninstalled draft starts from the global inventory. If the scope
+    // changes mid-read, invalidate() drains that reply before starting another.
+    send(this.scope && !this.fresh ? {action:this.id, scope:this.scope} : {action:this.id})
   }
 
   receive(data) {
@@ -154,8 +193,11 @@ class Inventory {
         new Map(Object.entries(data.skillGroups || {}).filter(([, group]) => Object.hasOwn(sources, group)))
       this.issues = data.issues || 0
       if (this.expected) {
-        const mismatches = [...this.expected].filter(([key,value]) =>
-          this.items.find(s => s.key === key)?.enabled !== value)
+        const mismatches = [...this.expected].filter(([key,change]) => {
+          const item = this.items.find(s => s.key === key)
+          return !item || item.enabled !== (change.enabled ?? item.globalEnabled) ||
+            (this.scope && item.overridden !== (change.enabled !== null))
+        })
         if (mismatches.length) this.error = 'Saved, but Codex reports different settings. Check for overrides and refresh.'
         this.expected = null
       }
@@ -174,23 +216,62 @@ class Inventory {
     this.expected = new Map(this.changes)
     this.changes.clear()
     for (const entry of this.items) {
-      if (this.expected.has(entry.key)) entry.enabled = this.expected.get(entry.key)
+      const change = this.expected.get(entry.key)
+      if (!change) continue
+      entry.enabled = change.enabled ?? entry.globalEnabled
+      if (this.scope) entry.overridden = change.enabled !== null
     }
     reportDirty()
     this.refresh()
   }
 
   hasMissingChanges() {
-    return this.items && [...this.changes].some(([key, enabled]) =>
-      !this.items.some(item => item.key === key && item.editable && item.enabled !== enabled))
+    return this.items && [...this.changes].some(([key, {enabled}]) =>
+      !this.items.some(item => item.key === key && item.editable && (enabled === null
+        ? item.overridden && typeof item.globalEnabled === 'boolean'
+        : item.enabled !== enabled || (this.scope && !item.overridden))))
+  }
+
+  // Profile controls can change line wrapping and row heights. Keep the same
+  // tool in view even when earlier rows move or the pending edits bar changes.
+  capturePosition() {
+    const panel = $(this.id)
+    if (!panel.scrollTop) return
+    const rows = () => Array.from(document.querySelectorAll('#'+this.prefix+'Results .inventory-row'))
+    const edge = () => this.element('Toolbar').getBoundingClientRect().bottom
+    const top = edge()
+    const visible = rows().find(row => row.getBoundingClientRect().bottom > top)
+    if (!visible?.dataset.key) return
+    const offset = visible.getBoundingClientRect().top - top
+    return () => {
+      const match = rows().find(row => row.dataset.key === visible.dataset.key)
+      if (match) panel.scrollTop += match.getBoundingClientRect().top - edge() - offset
+    }
   }
 
   render() {
     const list = this.items || []
     const refresh = $('refresh'+this.title)
     refresh.disabled = this.loading
-    refresh.innerHTML = icon('refresh')+(this.loading ? 'Refreshing…' : this.error ? 'Try again' : 'Refresh')
     const warning = this.element('Warning')
+    const results = this.element('Results')
+    const switching = this.loading && results.inert
+    const restorePosition = results.inert && !this.loading && this.items ? this.capturePosition() : null
+    this.element('Tools').inert = this.element('Edits').inert = results.inert = switching
+    if (this.element('Scope')) {
+      this.element('ScopeHint').textContent = this.fresh ? 'These switches will be installed with the new profile.' :
+        this.scope ? 'Changes apply only to this profile. Other switches follow global defaults.' :
+        'Changes apply to all profiles that inherit these settings.'
+    }
+    if (switching) {
+      results.setAttribute('aria-busy', 'true')
+      warning.hidden = true
+      this.element('Scope').value = this.scope
+      this.element('Count').textContent = 'Switching to '+title(this.scope)+'…'
+      this.element('Review').disabled = true
+      return
+    }
+    refresh.innerHTML = icon('refresh')+(this.loading ? 'Refreshing…' : this.error ? 'Try again' : 'Refresh')
     warning.textContent = this.error ||
       (this.hasMissingChanges() ? 'A pending tool changed or is no longer available. Restore its plugin or discard this page’s changes before saving.' : '') ||
       (this.issues ? 'This list may be incomplete. Codex reported '+this.issues+(this.issues === 1 ? ' issue.' : ' issues.')+' Refresh before making changes.' : '')
@@ -223,6 +304,7 @@ class Inventory {
       })
     }
     this.renderResults()
+    restorePosition?.()
   }
 
   renderResults() {
@@ -230,12 +312,21 @@ class Inventory {
     results.setAttribute('aria-busy', String(this.loading))
     const size = this.changes.size
     const count = this.element('Count')
-    const enabled = this.items?.filter(item => this.changes.get(item.key) ?? item.enabled).length
-    count.textContent = this.items === null ? 'Global defaults for Codex' :
+    const enabled = this.items?.filter(item => this.enabled(item)).length
+    const scope = this.element('Scope')
+    if (scope) {
+      const profiles = installed(p.name) ? state.profiles : [...state.profiles, p]
+      scope.innerHTML = profiles.map(({name}) => `<option value="${esc(name)}">${esc(title(name))}${
+        installed(name) ? '' : ' (draft)'}${this.drafts.get(name)?.size ? ' •' : ''}</option>`).join('')
+      scope.value = this.scope
+    }
+    count.textContent = this.items === null ? title(this.scope) :
       enabled+' of '+this.items.length+' '+this.noun+(this.items.length === 1 ? '' : 's')+
-      (size ? ' selected' : ' enabled')+' · Global defaults'
-    count.title = 'Defaults across profiles. Named profiles and projects can override them.'
-    this.element('Edits').hidden = this.element('Mark').hidden = !size
+      (size ? ' selected' : ' enabled')+' · '+title(this.scope)
+    count.title = this.scope ? command(this.scope) : 'Defaults across profiles. Named profiles and projects can override them.'
+    this.element('Edits').hidden = !size
+    this.element('Mark').hidden = !this.hasChanges
+    this.element('Review').textContent = this.fresh ? 'Review profile' : 'Review changes'
     this.element('Review').disabled = !this.items || this.loading || !!this.error || !!this.issues || this.hasMissingChanges()
     this.element('Pending').textContent = size+(size === 1 ? ' pending change' : ' pending changes')
     if (!this.items) {
@@ -273,10 +364,27 @@ class Inventory {
     for (const i of matches) {
       const item = this.items[i]
       const id = this.prefix+'Switch'+i
+      const locked = () => !item.editable || this.loading || this.error || this.issues || working
       click(id, () => {
-        if (!item.editable || this.loading || this.error || this.issues || working) return
-        if (this.changes.has(item.key)) this.changes.delete(item.key)
-        else this.changes.set(item.key,!item.enabled)
+        if (locked()) return
+        this.stage(item, !this.enabled(item))
+        this.renderResults()
+        $(id).focus({preventScroll:true})
+        reportDirty()
+      })
+      click(this.prefix+'Inherit'+i, () => {
+        if (locked()) return
+        if (item.overridden) this.stage(item, null)
+        else this.changes.delete(item.key)
+        this.renderResults()
+        $(id).focus({preventScroll:true})
+        reportDirty()
+      })
+      if (this.id === 'mcps') click('mcpOnly'+i, () => {
+        if (locked() || this.items.some(s => !s.editable && s.enabled)) return
+        for (const server of this.items) {
+          if (server.editable) this.stage(server, server === item, true)
+        }
         this.renderResults()
         $(id).focus({preventScroll:true})
         reportDirty()
@@ -296,7 +404,7 @@ class Inventory {
     const label = s.title || s.name
     const identity = this.id === 'plugins' ? s.name+'@'+s.marketplace : s.name
     const changed = this.changes.has(s.key)
-    const on = this.changes.get(s.key) ?? s.enabled
+    const on = this.enabled(s)
     const origin = isSkill && this.groupFor(s) !== s.category ? sources[s.category] : null
     const source = this.id === 'plugins' ? `<span class="skill-plugin" title="Marketplace">${icon('storefront')}${esc(s.marketplace)}</span>` :
       s.plugin ? `<span class="skill-plugin" title="Plugin">${icon('plugin')}${esc(s.plugin)}</span>` :
@@ -304,8 +412,20 @@ class Inventory {
     const summary = isSkill ? s.short : s.description
     const transport = this.id === 'mcps' ? transportType(s)+(s.required ? ' · Required at startup' : '') : ''
     const readOnly = !s.editable
+    const disabled = readOnly || this.loading || this.error || this.issues
+    const override = changed ? this.changes.get(s.key).enabled !== null : s.overridden
+    const onlyBlocked = this.id === 'mcps' && this.items.some(item => !item.editable && item.enabled)
+    const controls = this.scope && !readOnly ? `<div class="scope-controls">
+      ${this.id === 'mcps' ? `<button class="plain" id="mcpOnly${i}" aria-label="Use only ${esc(identity)}"
+        title="${onlyBlocked ? 'A managed server is enabled.' : 'Disable all other listed servers, including filtered results.'}"
+        ${disabled || onlyBlocked ? 'disabled' : ''}>Only this server</button>` : ''}
+      ${override && s.globalEnabled !== null ?
+        `<button class="plain" id="${this.prefix}Inherit${i}" aria-label="Use global setting for ${esc(identity)}"
+          ${disabled ? 'disabled' : ''}>Use global</button>` :
+        `<small>${override || s.globalEnabled === null ? 'Profile' : 'Inherited'}</small>`}
+    </div>` : ''
     const tip = readOnly ? 'Managed outside these settings' : (on ? 'Disable ' : 'Enable ')+(this.id === 'plugins' ? identity : label)
-    return `<article class="inventory-row ${this.prefix}-row${changed ? ' edited' : ''}">
+    return `<article class="inventory-row ${this.prefix}-row${changed ? ' edited' : ''}" data-key="${esc(s.key || '')}">
       <div class="item-content">
         <div class="skill-heading">
           <button id="${this.prefix}Info${i}" class="plain" aria-haspopup="dialog" title="About ${esc(identity)}"
@@ -321,9 +441,10 @@ class Inventory {
         ${this.id === 'plugins' ? pluginSummary(s) : ''}
       </div>
       ${source ? '<div class="item-source">'+source+(s.included ? '<small>Included with Codex</small>' : '')+'</div>' : ''}
+      ${controls}
       <button id="${this.prefix}Switch${i}" class="item-switch" role="switch"
         aria-checked="${on}" aria-label="${esc(identity)}" title="${esc(tip)}"
-        ${readOnly || this.loading || this.error || this.issues ? 'disabled' : ''}></button>
+        ${disabled ? 'disabled' : ''}></button>
     </article>`
   }
 
@@ -397,18 +518,23 @@ class Inventory {
     if (!this.items || this.hasMissingChanges()) return
     const records = this.items.filter(item => this.changes.has(item.key))
     if (!records.length || this.loading || this.error || this.issues) return
-    const changes = records.map(s => ({key:s.key, enabled:this.changes.get(s.key)}))
-    const lines = records.map((s,i) => (changes[i].enabled ? 'Enable ' : 'Disable ')+s.name+
+    if (this.fresh) return previewProfile(false)
+    const scope = this.scope
+    const changes = this.payload(scope)
+    const lines = records.map(s => switchSummary(s.name, this.changes.get(s.key).enabled)+
       ' · '+(s.marketplace || s.plugin || (this.id === 'skills' ? sources[s.category].name : this.groups[this.groupFor(s)].name)))
     const note = this.id === 'skills' ? 'Skill files and plugins stay installed.' :
       this.id === 'plugins' ? 'Plugins stay installed. Their skills and MCP servers are available only while the plugin is enabled. Individual tool settings are preserved.' :
       'This changes server availability only. Commands, credentials and plugin settings for other tools stay intact.'
+    const destination = scope
+      ? `Only <b>${esc(title(scope))}</b> will change. Kittiwake will update <b>${esc(scope)}.config.toml</b>. Start a new session with <b>${esc(command(scope))}</b>.`
+      : 'These changes apply to Global defaults in <b>config.toml</b>. Profiles and projects can override them.'
     popup('Update '+this.noun+'s?',
-      `<p>These changes apply to Global defaults in <b>config.toml</b>. Profiles and projects can override them.</p>
+      `<p>${destination}</p>
        <div class="changes">${lines.map(esc).join('<br>')}</div>
-       <p>${note} Restart Codex to pick up the changes.</p>
+       <p>${note} ${scope ? '' : 'Restart Codex to pick up the changes.'}</p>
        <p>${undoNotice} Other drafts stay open.</p>`,
-      'Save changes', () => request('save', {library:this.id, changes}))
+      'Save changes', () => request('save', {library:this.id, changes, ...(scope ? {scope} : {})}))
   }
 }
 
@@ -420,12 +546,21 @@ const inventories = {
 function receiveSkills(data) { inventories.skills.receive(data) }
 function receiveMcps(data) { inventories.mcps.receive(data) }
 function receivePlugins(data) { inventories.plugins.receive(data) }
-function hasSwitchChanges() { return Object.values(inventories).some(item => item.changes.size) }
+function hasSwitchChanges() { return Object.values(inventories).some(item => item.hasChanges) }
+
+const toolLists = [inventories.skills, inventories.mcps]
+function setToolScope(name) {
+  for (const list of toolLists) list.setScope(name)
+}
+
+function switchSummary(name, enabled) {
+  return (enabled === null ? 'Use global setting for ' : enabled ? 'Enable ' : 'Disable ')+name
+}
 
 function refreshPluginTools() {
   // Invalidate even in-flight reads. Re-check pending switches against the new
   // list on next open, including when Undo restores a previously missing tool.
-  for (const list of [inventories.skills, inventories.mcps]) {
+  for (const list of toolLists) {
     list.invalidate(true)
     if (page === list.id) list.open()
   }

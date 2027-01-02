@@ -16,7 +16,8 @@ import tomllib
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backend import EditorError, delegation
-from backend.library_config import library_plan
+from backend.codex_client import public_items
+from backend.library_config import library_plan, library_records
 from backend.profile_catalog import (CATALOG, DIRECTORY, catalog_path, fingerprint, read_pin,
                                      protect_shared, regular, snapshot, ultra_default)
 
@@ -47,6 +48,13 @@ def doc(data):
 def filename(name):
     check(name == "" or IDENT.fullmatch(name), "Use letters, digits, underscores or hyphens for the profile name.")
     return name + ".config.toml" if name else "config.toml"
+
+
+def library_target(files, scope):
+    check(isinstance(scope, str), "Invalid tool profile.")
+    target = filename(scope)
+    check(not scope or target in files, "Choose a saved profile or install the draft first.")
+    return target
 
 
 def digest(data):
@@ -542,6 +550,12 @@ def request(home, message):
 
 def process_request(home, message):
     files = read_files(home)
+    action = message["action"]
+    scope = message.get("scope", "")
+    if action in ("skills", "mcps"):
+        target = library_target(files, scope)
+        items, issues = library_records(home, files.get("config.toml", b""), action, scope, files.get(target, b""))
+        return {action:public_items(items), "issues":issues}
     cache = home/"models_cache.json"
     try:
         catalog = json.loads(cache.read_bytes())
@@ -552,7 +566,6 @@ def process_request(home, message):
           "Unexpected model catalog. Refresh the model picker in Codex and try again.")
     backup = home/UNDO
     current = state(files, catalog) | undo_status(undo_info(backup))
-    action = message["action"]
     if action=="load":
         return current
     check(message.get("revision")==current["revision"],"Settings changed outside this window. Reload first.")
@@ -593,9 +606,22 @@ def process_request(home, message):
             changes = delete_profile(files, current, message["deleteProfile"])
         elif "library" in message:
             check("profile" not in message, "Review profile settings separately.")
-            changes = library_plan(home, files.get("config.toml", b""), message["library"], message.get("changes"))
+            target = library_target(files, scope)
+            changes = {target:library_plan(home, files.get("config.toml", b""), message["library"],
+                                           message.get("changes"), scope=scope, local=files.get(target, b""))}
         else:
-            changes = plan(files, current, message["profile"], message.get("overwrite"), catalog)
+            draft = message["profile"]
+            changes = plan(files, current, draft, message.get("overwrite"), catalog)
+            if "tools" in draft:
+                # A new profile starts with global tools. Install its choices
+                # with the model and specialist files in one reviewed save.
+                target = filename(draft["name"])
+                tools = draft["tools"]
+                check(draft["name"] and target not in files and isinstance(tools, dict)
+                      and tools and tools.keys() <= {"mcps", "skills"}, "Invalid new profile switches.")
+                for kind, switches in tools.items():
+                    changes[target] = library_plan(home, files.get("config.toml", b""), kind, switches,
+                                                   local=changes[target], new=True)
         if delegation.PATH in changes:
             path = home / delegation.PATH
             check(not path.is_symlink() and (not path.exists() or path.is_file()),

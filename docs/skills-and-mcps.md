@@ -2,7 +2,7 @@
 
 # Skills, MCP servers and plugins
 
-Use **Skills**, **MCPs** or **Plugins** in the sidebar to find a tool and open its details. Groups organize your list on this Mac. Switches control which tools Codex enables by default.
+Use **Skills** and **MCPs** to [choose tools for a profile or change global defaults](#turn-tools-on-or-off). **Plugins** switches always apply globally. Groups organize your list on this Mac.
 
 ## Move a tool to another group
 
@@ -59,16 +59,31 @@ Use Codex to install or uninstall plugins, then reload settings in Kittiwake. Ki
 
 ## Turn tools on or off
 
-1. Flip one or more switches. A sidebar dot marks pages with unsaved switches. Search, filter or change pages without losing your edits.
-2. Choose **Review changes** on that page and check the list. **Save changes** writes global defaults to `config.toml`. **Discard** clears this page’s edits. Other drafts stay open.
-3. Restart Codex to use the new defaults. Named profiles and projects may override them. [Undo last save](profiles.md#reload-discard-and-undo) restores the previous file until your next save.
+1. Open **Skills** or **MCPs**. **Profile** starts with the profile you selected in the sidebar. Choose a named profile or **Global defaults**. The choice carries over between these two pages.
+2. Flip the switches you want to change. **Inherited** means the switch follows global defaults. Where available, choose **Use global** to remove a profile override.
+3. For a saved profile or global defaults, choose **Review changes** on each page. Check the profile and file before choosing **Save changes**. Global changes go to `config.toml` and profile changes go to `<name>.config.toml`. For a new draft, **Review profile** → **Install profile** saves both lists with the rest of the profile.
+4. Start a new Codex session to use your changes. Project settings may override them.
+
+A dot marks pending edits in the sidebar and the **Profile** menu. Switching profiles keeps each list’s edits separate. **Discard** clears pending switches on the current list for the selected profile. [Undo last save](profiles.md#reload-discard-and-undo) reverses the most recent save across all pages and profiles.
+
+### Use only the flight server in a travel profile
+
+1. Choose **New profile**, enter `travel` and choose **Create draft**.
+2. Open **MCPs** and check that **Profile** shows your travel draft. Find your flight server and choose **Only this server**.
+3. Choose **Review profile** → **Install profile**, then run `codex -p travel`.
+
+**Only this server** turns the selected server on and every other editable server off, including servers hidden by filters. It saves those choices even if they already match global defaults. Servers you add later inherit global defaults, so check the list again after installing one. The shortcut is unavailable while a managed server is enabled.
+
+### How switches work
 
 [Skill switches](https://learn.chatgpt.com/docs/build-skills#enable-or-disable-local-codex-skills) leave skills installed. Personal and system skills use a file path. A unique plugin skill uses its qualified name so the setting can survive updates. Duplicate names use individual paths.
 
 [MCP switches](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) change only the selected server’s `enabled` setting. Turning off a plugin server leaves the plugin and its other features in place. A switch reflects the saved setting. Actual connectivity and authentication depend on the session.
 
+Before removing a directly configured server from Codex, choose **Use global** and save in each profile that overrides it. If you already removed the server and Codex can’t load a profile, restore its global definition or remove the corresponding switch-only table from the profile file. Then choose **Reload settings**.
+
 ## Refresh the list
 
-Choose **Refresh** after adding, removing or relocating a tool. If this page has pending switches, the app asks before discarding them. Profile drafts remain intact.
+Choose **Refresh** after adding, removing or relocating a tool. If the selected profile has pending switches on this page, the app asks before discarding them. Other drafts stay intact.
 
 Some switches are read-only when Codex manages the item elsewhere or its source is ambiguous. If discovery is incomplete, refresh before making changes. See [troubleshooting](setup.md#troubleshooting) if the CLI is unavailable.
