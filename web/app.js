@@ -113,9 +113,14 @@ function rememberEffort() {
   ultraChoice = p.ultraEffort || (p.model === base.catalogModel && base.catalogEffort) || ''
 }
 
-function choose(key, next = 'editor') {
+function choose(key, next = 'editor', toolScope = key) {
+  // Clear drafts for a discarded or deleted profile, including its tool pages.
+  for (const list of toolLists) {
+    for (const name of list.drafts.keys()) if (!installed(name)) list.drafts.delete(name)
+  }
   base = installed(key) || installed('')
   p = structuredClone(base)
+  setToolScope(installed(toolScope) ? toolScope : p.name)
   page = next
   rememberEffort()
   draw(true)
@@ -140,7 +145,8 @@ function leadSummary(entry) {
 }
 
 function confirmProfileDeletion(name, files) {
-  const warning = dirty() ? '<p>Unsaved edits to this profile will be discarded.</p>' : ''
+  const warning = dirty() || toolLists.some(list => list.drafts.get(name)?.size)
+    ? '<p>Unsaved edits to this profile, including tool switches, will be discarded.</p>' : ''
   popup('Delete '+title(name)+'?',
     `<p>The saved profile and the files below will be deleted. Global defaults and shared specialists will stay unchanged.</p>
      <div class="changes">${files.map(esc).join('<br>')}</div>${warning}
@@ -163,6 +169,13 @@ function confirmReview(res) {
     'Subagents · '+(review.defaultModel ? model(review.defaultModel) : 'Same as lead')+' · '+
       (review.defaultEffort ? effort(review.defaultEffort) : 'Automatic')+' · limit '+review.limit
   ]
+  if (review.tools) {
+    for (const list of toolLists) {
+      for (const change of list.drafts.get(review.name)?.values() || []) {
+        summaries.push(list.title+' · '+switchSummary(change.name, change.enabled))
+      }
+    }
+  }
   for (const role of review.roles) {
     if (role.remove) {
       const name = roleName(role.name)
@@ -258,22 +271,33 @@ function receive(res) {
   }
   if (pending === 'save' && pendingLibrary) {
     // A switch save updates the revision without replacing an unsaved profile or another list.
-    lastLibrarySave = pendingLibrary
+    const list = inventories[pendingLibrary]
+    lastLibrarySave = {id:pendingLibrary, scope:list.scope}
     syncUndo()
-    inventories[pendingLibrary].didSave()
+    list.didSave()
     if (pendingLibrary === 'plugins') refreshPluginTools()
-    notify('Saved global defaults. Restart Codex to use the changes.')
+    notify(list.scope ? 'Saved '+title(list.scope)+'. Start a new session with '+command(list.scope)+'.' :
+      'Saved global defaults. Restart Codex to use the changes.')
     return
   }
-  if (pending === 'save') commitDraftBadges(review, res)
+  if (pending === 'save') {
+    commitDraftBadges(review, res)
+    if (review.tools) {
+      for (const list of toolLists) {
+        list.drafts.delete(review.name)
+        list.invalidate(true)
+      }
+    }
+  }
   if (pending === 'undo' && lastLibrarySave) {
-    const previous = inventories[lastLibrarySave]
+    const previous = inventories[lastLibrarySave.id]
+    previous.drafts.delete(lastLibrarySave.scope)
     lastLibrarySave = ''
-    previous.invalidate()
+    previous.invalidate(true)
     if (previous.id === 'plugins') refreshPluginTools()
     syncUndo()
     if (page === previous.id) previous.open()
-    previous.element('Mark').hidden = true
+    previous.element('Mark').hidden = !previous.hasChanges
     reportDirty()
     notify('Previous settings restored. Restart Codex to use them.')
     return
@@ -282,19 +306,36 @@ function receive(res) {
   if (pending === 'load' || pending === 'undo') {
     for (const list of Object.values(inventories)) list.invalidate()
   }
-  choose(target, pending === 'load' || pending === 'undo' ? page : 'editor')
+  const next = pending === 'load' || pending === 'undo' ? page : 'editor'
+  choose(target, next, pending === 'load' && inventories[next] ? inventories.skills.scope : target)
   if (pending === 'save') notify(p.name ? 'Profile installed. Start a new session to use it.' : 'Defaults saved for new sessions.')
   if (pending === 'undo') notify('Previous settings restored.')
 }
 
 function duplicate() {
-  popup('New profile', `<p>Start with the model and agent settings shown for ${esc(title(p.name))}.</p>
-    ${p.roles.some(r => r.remove) ? '<p>Creating a profile leaves existing files unchanged. The new profile inherits saved global specialists.</p>' : ''}
+  const fresh = !installed(p.name)
+  const intro = fresh ? `<p>This replaces the unsaved ${esc(title(p.name))} draft and keeps its model, agent and tool choices.</p>` :
+    `<p>Start with the model and agent settings shown for ${esc(title(p.name))}.</p>
+    <p>Skills and MCPs start with global defaults. Choose switches on those pages before installing the profile.</p>
+    ${p.roles.some(r => r.remove) ? '<p>Creating a profile leaves existing files unchanged. The new profile inherits saved global specialists.</p>' : ''}`
+  popup('New profile', `${intro}
     <label>Profile name<input id="name" required maxlength="64" placeholder="e.g. release-review"
     pattern="[A-Za-z0-9_][A-Za-z0-9_\\-]*"></label>`, 'Create draft', () => {
     const v = $('name').value
     if (!/^[a-zA-Z0-9_][a-zA-Z0-9_-]*$/.test(v) || state.profiles.some(r => r.name.toLowerCase() === v.toLowerCase())) {
       notify('Choose an unused name with letters, numbers, underscores or hyphens.')
+      return
+    }
+    if (fresh) {
+      for (const list of toolLists) {
+        const switches = list.drafts.get(p.name)
+        list.drafts.delete(p.name)
+        if (switches) list.drafts.set(v, switches)
+      }
+      p.name = v
+      setToolScope(v)
+      page = 'editor'
+      draw(true)
       return
     }
     // Staged deletions belong to the original profile. New profiles inherit saved globals.
@@ -314,6 +355,7 @@ function duplicate() {
     delete p.autoDelegate
     delete p.delegationStale
     p.name = v
+    setToolScope(v)
     page = 'editor'
     draw(true)
   })
@@ -879,6 +921,24 @@ function bindLimit() {
   }
 }
 
+function previewProfile(global, refreshDelegation = false) {
+  target = global ? '' : p.name
+  review = {...p, name: target}
+  if (refreshDelegation) review.refreshDelegation = true
+  if (global) review.roles = p.roles.filter(sharedRole)
+  if (global && p.effort === 'ultra' && !p.ultraEffort && p.catalog !== 'external') {
+    review.ultraEffort = ultraSettings(p).inherited || ''
+  }
+  if (!installed(target)) {
+    for (const list of toolLists) {
+      if (!list.drafts.get(target)?.size) continue
+      review.tools ??= {}
+      review.tools[list.id] = list.payload(target)
+    }
+  }
+  request('preview', {profile: review, overwrite: !!installed(target)})
+}
+
 function draw(scrollToTop = false) {
   const fresh = !installed(p.name)
   const scroll = scrollToTop ? 0 : $('editor')?.scrollTop || 0
@@ -890,7 +950,7 @@ function draw(scrollToTop = false) {
   document.querySelectorAll('[data-index]').forEach(b => b.onclick = () => {
     const r = state.profiles[+b.dataset.index]
     if (r && r.name !== p.name) proceed(() => choose(r.name))
-    else showPage('editor')
+    else { setToolScope(p.name); showPage('editor') }
   })
   document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => changeMode(b.dataset.mode))
   document.querySelectorAll('[data-effort]').forEach(b => b.onclick = () => changeEffort(b.dataset.effort))
@@ -923,22 +983,13 @@ function draw(scrollToTop = false) {
     if ($('delegationNotice')) $('delegationNotice').hidden = !p.autoDelegate
     syncActions($('limit').getAttribute('aria-invalid') !== 'true')
   }
-  function preview(global, refreshDelegation = false) {
-    target = global ? '' : p.name
-    review = {...p, name: target}
-    if (refreshDelegation) review.refreshDelegation = true
-    if (global) review.roles = p.roles.filter(sharedRole)
-    if (global && p.effort === 'ultra' && !p.ultraEffort && p.catalog !== 'external') {
-      review.ultraEffort = ultraSettings(p).inherited || ''
-    }
-    request('preview', {profile: review, overwrite: global || !fresh})
-  }
-  click('save', () => preview(false))
-  click('refreshDelegation', () => preview(false, true))
-  click('refreshCatalog', () => preview(false))
-  click('apply', () => preview(true))
+  click('save', () => previewProfile(false))
+  click('refreshDelegation', () => previewProfile(false, true))
+  click('refreshCatalog', () => previewProfile(false))
+  click('apply', () => previewProfile(true))
   click('undo', () => popup('Undo last save?',
-    lastLibrarySave ? '<p>Restore the previous '+inventories[lastLibrarySave].noun+' settings. This discards pending changes on that page. Other drafts stay open.</p>' :
+    lastLibrarySave ? '<p>Restore the previous '+inventories[lastLibrarySave.id].noun+' settings for <b>'+
+      esc(title(lastLibrarySave.scope))+'</b>. This discards pending switches for that list and profile. Other drafts stay open.</p>' :
       '<p>This restores the files changed by the most recent save in Kittiwake. It removes files created by that save and brings back files it deleted.</p>'+
       (dirty() || hasSwitchChanges() ? '<p>Unsaved edits across all pages will be discarded.</p>' : ''),
     'Undo save', () => { target = base.name; request('undo') }))

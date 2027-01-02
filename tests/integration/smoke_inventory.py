@@ -153,6 +153,74 @@ def run_tests(root, home):
         (home/UNDO).unlink()
         print(kind, "preview, save, CLI rediscovery, stale edits, sibling isolation and exact Undo passed")
 
+    check_profile(root, home)
+
+
+def check_profile(root, home):
+    config, profile, sibling = home/"config.toml", home/"everyday.config.toml", home/"work.config.toml"
+    put(sibling, '# Independent profile\nmodel_reasoning_effort = "medium"\n')
+    # Enabling the personal skill in Everyday must not re-enable the unrelated plugin skill.
+    put(config, config.read_text() + f'''
+[[skills.config]]
+path = {json.dumps(str(home/"skills/harvest/SKILL.md"))}
+enabled = false
+
+[[skills.config]]
+name = "orchard:sibling"
+enabled = false
+''')
+    untouched = {path:path.read_bytes() for path in (config, sibling)}
+
+    def cli(*args):
+        return subprocess.check_output([codex_executable(), "-p", "everyday", *args],
+                                       cwd=root, text=True, timeout=20)
+
+    def inventory(kind):
+        data = request(home, dict(action=kind, scope="everyday"))
+        assert not data["issues"]
+        public = json.dumps(data)
+        assert "never-display" not in public and "no-such-stdio-command" not in public
+        return {item["name"]:item for item in data[kind]}
+
+    def verify(kind, expected, overrides):
+        rows = inventory(kind)
+        if kind == "mcps":
+            observed = {s["name"]:s["enabled"] for s in json.loads(cli("mcp", "list", "--json"))}
+        else:
+            prompt = cli("debug", "prompt-input")
+            observed = {name:f"- {name}:" in prompt for name in expected}
+        for name, enabled in expected.items():
+            assert rows[name]["enabled"] is enabled and observed[name] is enabled, (kind, name)
+            assert rows[name]["overridden"] is (name in overrides), (kind, name)
+        assert all(path.read_bytes() == contents for path, contents in untouched.items())
+
+    for kind, defaults, targets in (
+        ("mcps", {"local_demo":True, "local_off":False, "orchard_live":True, "orchard_off":False},
+         {"local_demo":False, "local_off":True, "orchard_live":False}),
+        ("skills", {"harvest":False, "orchard:harvest":True, "orchard:sibling":False},
+         {"harvest":True, "orchard:harvest":False}),
+    ):
+        rows = inventory(kind)
+        assert all(rows[name]["editable"] for name in targets)
+        changes = [dict(key=rows[name]["key"], enabled=value) for name, value in targets.items()]
+        before = profile.read_bytes()
+        state = request(home, {"action":"load"})
+        plan = dict(library=kind, scope="everyday", changes=changes, revision=state["revision"])
+        assert request(home, dict(plan, action="preview")) == {"files":[profile.name], "removed":[]}
+        assert profile.read_bytes() == before
+        result = request(home, dict(plan, action="save"))
+        saved = profile.read_bytes()
+        assert b"never-display" not in saved and b"no-such-stdio-command" not in saved
+        assert tomllib.loads(saved.decode())["model_reasoning_effort"] == "medium"
+        verify(kind, defaults | targets, targets)
+        reset = [dict(change, enabled=None) for change in changes]
+        restored = request(home, dict(plan, action="save", revision=result["revision"], changes=reset))
+        verify(kind, defaults, {})
+        request(home, dict(action="undo", revision=restored["revision"]))
+        assert profile.read_bytes() == saved
+        verify(kind, defaults | targets, targets)
+        print(kind, "profile switches, CLI agreement, inheritance, isolation and exact Undo passed")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
@@ -165,6 +233,7 @@ if __name__ == "__main__":
             if options.check_ui:
                 (root/".local/bin/python3").symlink_to(sys.executable)
                 binary = Path(__file__).resolve().parents[2]/"Kittiwake.app/Contents/MacOS/Kittiwake"
-                subprocess.run([binary, "--check-ui", "--check-skills", "--check-mcps", "--check-plugins"],
-                               check=True, timeout=90)
+                for args in (["--check-plugins"], ["--check-profile-tools"]):
+                    subprocess.run([binary, "--check-ui", "--check-skills", "--check-mcps", *args],
+                                   check=True, timeout=90)
             run_tests(root, home)

@@ -1,8 +1,14 @@
 """Synthetic settings only. No real Codex files, inventory, or processes."""
+import json
+from pathlib import Path
+import subprocess
+import tempfile
 import tomllib
 import unittest
+from unittest.mock import patch
 
-from backend.library_config import update_settings
+from backend.editor import UNDO, request
+from backend.library_config import profile_skills, update_settings
 
 
 PLUGIN = "notion@openai-api-curated"
@@ -58,6 +64,58 @@ animations = false
 
 
 class LibraryConfigTests(unittest.TestCase):
+    def test_profile_skill_last_match_and_reset_preserve_unrelated_rules(self):
+        item = record("a", "review", PERSONAL, enabled=False)
+        original = f'''# Keep me
+[[skills.config]]
+name = " review "
+enabled = false
+
+[[skills.config]]
+name = "unrelated"
+enabled = true # keep this too
+
+[[skills.config]]
+path = "{PERSONAL}"
+enabled = true
+'''.encode()
+        profile_skills([item], parse(original), Path("/example"))
+        self.assertTrue(item["overridden"] and item["enabled"])
+        self.assertFalse(item["globalEnabled"])
+        data = update_settings(original, "skills", [change("a", None)], [item], scoped=True)
+        self.assertEqual(parse(data)["skills"]["config"], [{"name":"unrelated", "enabled":True}])
+        self.assertIn(b"# Keep me", data)
+        self.assertIn(b"# keep this too", data)
+
+    def test_cannot_reset_a_shared_skill_rule_or_a_global_flag(self):
+        items = [record("a", "review", PERSONAL), record("b", "review", CACHED, PLUGIN)]
+        original = b'[[skills.config]]\nname = "review"\nenabled = false\n'
+        profile_skills(items, parse(original), Path("/example"))
+        self.assertTrue(all(item["overridden"] and not item["enabled"] for item in items))
+        for scoped in (True, False):
+            with self.assertRaises(ValueError):
+                update_settings(original, "skills", [change("a", None)], items, scoped=scoped)
+        changed = update_settings(original, "skills", [change("a", True)], items, scoped=True)
+        self.assertTrue(changed.startswith(original))
+        self.assertEqual(parse(changed)["skills"]["config"][-1], {"path":PERSONAL, "enabled":True})
+
+    def test_reset_mcp_removes_only_flag_with_nested_settings(self):
+        original = b'''[mcp_servers."a.b"]
+enabled = false
+required = true
+
+[mcp_servers."a.b".env]
+enabled = "untouched"
+
+[plugins."notion@openai-api-curated".mcp_servers.notion]
+enabled = true
+'''
+        direct = dict(record("a", "a.b", enabled=False), overridden=True, globalEnabled=True)
+        plugin = dict(record("b", "notion", plugin=PLUGIN), overridden=True, globalEnabled=False)
+        data = update_settings(original, "mcps", [change("a", None), change("b", None)],
+                               [direct, plugin], scoped=True)
+        self.assertEqual(parse(data), {"mcp_servers":{"a.b":{"required":True, "env":{"enabled":"untouched"}}}})
+
     def test_disable_personal_path_and_unique_plugin_name(self):
         personal = record("a", "review", PERSONAL)
         plugin = record("b", "notion:draft", CACHED, PLUGIN)
@@ -152,6 +210,79 @@ enabled = {str(previous).lower()}
                             [change("a", False), change("a", True)]):
                 with self.subTest(kind=kind, changes=changes), self.assertRaises(ValueError):
                     update_settings(SERVERS, kind, changes, records)
+
+
+class ProfileSwitchTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = Path(folder.name)
+        (self.home/"models_cache.json").write_text(json.dumps({"models":[{"slug":"demo", "visibility":"list",
+            "supported_reasoning_levels":[{"effort":"medium"}]}]}))
+        (self.home/"config.toml").write_bytes(SERVERS)
+        (self.home/"work.config.toml").write_text('# retain\nmodel = "demo"\n')
+        self.state = request(self.home, {"action":"load"})
+        self.draft = dict(self.state["profiles"][0], name="travel", tools={
+            "skills":[change("s", False)], "mcps":[change("a", True), change("b", False)]})
+        self.enterContext(patch("backend.library_config.codex_executable"))
+        self.skills = self.enterContext(patch("backend.library_config.read_skills",
+            return_value=([record("s", "notion:review", CACHED, PLUGIN)], 0)))
+        self.servers = self.enterContext(patch("backend.library_config.read_servers",
+            return_value=([record("a", "test"), record("b", "notion", plugin=PLUGIN, enabled=False)], 0)))
+
+    def test_new_profile_installs_both_lists_and_pins_inherited_values_in_one_save(self):
+        plan = dict(profile=self.draft, revision=self.state["revision"], overwrite=False)
+        profile = self.home/"travel.config.toml"
+        preview = request(self.home, dict(plan, action="preview"))
+        self.assertEqual(preview, {"files":[profile.name], "removed":[]})
+        self.assertFalse(profile.exists())
+        result = request(self.home, dict(plan, action="save"))
+        saved = parse(profile.read_bytes())
+        self.assertEqual(saved["model"], "demo")
+        self.assertEqual(saved["skills"], {"config":[{"name":"notion:review","enabled":False}]})
+        self.assertEqual(saved["mcp_servers"], {"test":{"enabled":True}})
+        self.assertEqual(saved["plugins"], {PLUGIN:{"mcp_servers":{"notion":{"enabled":False}}}})
+        self.assertEqual((self.home/"config.toml").read_bytes(), SERVERS)
+        self.assertEqual((self.home/"work.config.toml").read_text(), '# retain\nmodel = "demo"\n')
+        restored = request(self.home, dict(action="undo", revision=result["revision"]))
+        self.assertEqual(restored["revision"], self.state["revision"])
+        self.assertFalse(profile.exists())
+
+    def test_untrusted_scopes_or_incomplete_discovery_cannot_write_any_files(self):
+        args = dict(action="save", revision=self.state["revision"], library="skills", changes=[change("s", False)])
+        for scope in ("../other", "missing", "Work", None, False):
+            with self.subTest(scope=scope), self.assertRaises(ValueError):
+                request(self.home, dict(args, scope=scope))
+        with self.assertRaises(ValueError):
+            request(self.home, dict(args, scope="work", library="plugins"))
+        self.skills.assert_not_called()
+        self.servers.return_value = ([], 1)
+        with self.assertRaises(ValueError):
+            request(self.home, dict(action="save", revision=self.state["revision"], profile=self.draft))
+        self.assertEqual(request(self.home, {"action":"load"}), self.state)
+        self.assertFalse((self.home/UNDO).exists())
+
+    def test_named_skill_save_checks_revision_and_hides_private_selectors(self):
+        result = request(self.home, dict(action="skills", scope="work"))
+        self.assertNotIn(CACHED, json.dumps(result))
+        plan = dict(action="save", revision=self.state["revision"], library="skills", scope="work",
+                    changes=[change("s", False)])
+        saved = request(self.home, plan)
+        self.assertTrue((self.home/"work.config.toml").read_text().startswith('# retain\nmodel = "demo"\n'))
+        self.assertEqual((self.home/"config.toml").read_bytes(), SERVERS)
+        with self.assertRaisesRegex(ValueError, "Reload"):
+            request(self.home, plan)
+        self.assertEqual(request(self.home, dict(action="undo", revision=saved["revision"])), self.state)
+
+    def test_removed_global_server_gives_recovery_steps_without_cli_error_details(self):
+        profile = self.home/"work.config.toml"
+        profile.write_text('[mcp_servers."removed.server"]\nenabled = false\n')
+        self.servers.side_effect = subprocess.CalledProcessError(1, "private command")
+        with self.assertRaisesRegex(ValueError, "Restore the missing MCP server") as raised:
+            request(self.home, dict(action="mcps", scope="work"))
+        self.assertIn('[mcp_servers."removed.server"]', str(raised.exception))
+        self.assertIn('work.config.toml', str(raised.exception))
+        self.assertNotIn('private', str(raised.exception))
 
 
 if __name__ == "__main__":

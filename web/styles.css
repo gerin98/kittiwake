@@ -358,10 +358,38 @@ dialog:has(.guide), dialog:has(#roleForm) { width: 548px }
 /* Skills, MCP servers and plugins */
 .inventory { padding-top: 0; max-width: 1050px }
 .inventory header { padding-top: 23px; margin-bottom: 6px }
+.inventory header > div:first-child { min-width: 0; overflow-wrap: anywhere }
 .inventory header .actions { min-width: 0; max-width: 55% }
 .library-back { min-width: 0 }
 .library-back span { overflow: hidden; text-overflow: ellipsis }
 .inventory-toolbar { position: sticky; top: 0; z-index: 1; background: var(--canvas); padding-bottom: 12px }
+/* Keep the list and filters in place while switching profiles. Fast replies
+   finish before the progress animation appears. */
+.inventory-results, .skill-tools { transition: opacity .16s ease-out }
+.inventory-results[inert], .skill-tools[inert] { opacity: .62; transition-delay: .08s }
+.library-edits[inert] { visibility: hidden }
+.inventory-toolbar:has(.skill-tools[inert])::after {
+  content: ""; position: absolute; inset: auto 0 4px; height: 2px;
+  background: linear-gradient(90deg, transparent, var(--purple), transparent) no-repeat;
+  background-size: 45% 100%; animation: profile-loading 1.25s ease-in-out .16s infinite both;
+}
+@keyframes profile-loading {
+  from { background-position: -85% 0 }
+  to { background-position: 185% 0 }
+}
+@media(prefers-reduced-motion: reduce) {
+  .inventory-results, .skill-tools { transition: none }
+  .inventory-toolbar:has(.skill-tools[inert])::after { animation: none; background: var(--selected) }
+}
+.tool-scope, .tool-scope label { display: flex; align-items: center; gap: 10px }
+.tool-scope { padding-top: 10px; gap: 15px }
+.tool-scope label { flex-shrink: 0 }
+.tool-scope select { width: 180px; height: 34px; margin: 0; text-overflow: ellipsis }
+.scope-controls { display: grid; justify-items: end; gap: 3px; flex-shrink: 0 }
+.scope-controls button, .scope-controls small { font-size: 12px; padding: 3px 4px }
+.scope-controls button { color: var(--purple) }
+.scope-controls button:hover { background: var(--selected) }
+.inventory:has(.tool-scope) .inventory-row { scroll-margin-top: 180px }
 .skill-tools {
   padding-top: 10px;
   display: flex; justify-content: space-between; align-items: center; gap: 16px;

@@ -71,14 +71,14 @@ def normalize_skills(entries):
     return public_items(skill_records(entries))
 
 
-def read_skills(executable, cwd, timeout=10, home=None):
+def read_skills(executable, cwd, timeout=10, home=None, *, profile=None):
     def query(call):
         rows = call("skills/list", {"cwds":[str(cwd)], "forceReload":True})["data"]
         if not rows:
             raise ValueError("No inventory returned by Codex.")
         items = skill_records(skill for row in rows for skill in row["skills"])
         return items, sum(len(row.get("errors", [])) for row in rows)
-    return with_server(executable, cwd, query, timeout, home)
+    return with_server(executable, cwd, query, timeout, home, profile=profile)
 
 
 def inventory(executable, cwd, timeout=10):

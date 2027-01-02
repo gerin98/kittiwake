@@ -3,6 +3,7 @@ import CryptoKit
 import WebKit
 
 private let checkUI = CommandLine.arguments.contains("--check-ui")
+private let checkProfileTools = checkUI && CommandLine.arguments.contains("--check-profile-tools")
 private let inventoryScripts = ["skills": "skill_inventory.py", "mcps": "mcp_inventory.py",
                                 "plugins": "plugin_inventory.py"]
 private let inventoryChecks = ["skills", "mcps", "plugins"].filter {
@@ -314,7 +315,9 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
       return
     }
     if let script = inventoryScripts[action] {
-      if loadingInventories.insert(action).inserted { loadInventory(action, script: script, in: web) }
+      if loadingInventories.insert(action).inserted {
+        loadInventory(action, script: script, scope: body["scope"] as? String ?? "", in: web)
+      }
       return
     }
     if checkUI && action != "load" { return fail("Unexpected action during the read-only check.") }
@@ -386,11 +389,12 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     }
   }
 
-  private func loadInventory(_ kind: String, script: String, in web: WKWebView) {
-    let path = backendDirectory.appendingPathComponent(script).path
+  private func loadInventory(_ kind: String, script: String, scope: String, in web: WKWebView) {
+    let path = scope.isEmpty ? backendDirectory.appendingPathComponent(script).path : editorPath
+    let input = try? JSONSerialization.data(withJSONObject: ["action": kind, "scope": scope])
     // A read-only inventory refresh can run independently of work in the profile editor.
     DispatchQueue.global(qos: .userInitiated).async {
-      let response = backend(Data(), path: path)
+      let response = backend(input ?? Data(), path: path)
       let payload = try? JSONSerialization.jsonObject(with: Data(response.utf8)) as? [String: Any]
       let skills = payload?["skills"] as? [[String: Any]]
       let files = skills?.compactMap { skill -> String? in
@@ -440,6 +444,7 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
           const items = data[kind];
           if (rows.length !== items.length || page.scrollWidth > page.clientWidth + 1) return false;
           const prefix = kind.slice(0,-1);
+          if (kind !== 'plugins' && get(prefix+'Scope')?.value !== scope) return false;
           const skillGroup = item => skillGroups[item.key] || item.category;
           let checkedCancel = false;
           for (const [i,item] of items.entries()) {
@@ -502,10 +507,17 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
             toggle().click();
             if (toggle().getAttribute('aria-checked') === checked || get(prefix+'Edits').hidden) return false;
             get(prefix+'Review').click();
-            if (!get('modal').open || !get('modal').textContent.includes(items[first].name)) return false;
+            if (!get('modal').open || !get('modal').textContent.includes(items[first].name)
+                || (scope && !get('modal').textContent.includes(scope+'.config.toml'))) return false;
             get('cancel').click();
             get(prefix+'Discard').click();
             if (toggle().getAttribute('aria-checked') !== checked || !get(prefix+'Edits').hidden) return false;
+            if (scope && kind === 'mcps' && !items.some(s => !s.editable && s.enabled)) {
+              get('mcpOnly'+first).click();
+              if (items.some((s,i) => get('mcpSwitch'+i).getAttribute('aria-checked') !== String(i === first)))
+                return false;
+              get('mcpDiscard').click();
+            }
           }
           if (kind === 'plugins') {
             const select = get('pluginSource');
@@ -556,7 +568,7 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
           return true;
           """
         web.callAsyncJavaScript(
-          script, arguments: ["response": response, "testing": checkUI, "kind": kind,
+          script, arguments: ["response": response, "testing": checkUI, "kind": kind, "scope": scope,
                               "customKeys": customKeys, "skillGroups": skillGroups],
           in: nil, in: .page
         ) { result in
@@ -742,11 +754,16 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
           return {error:"Settings navigation did not preserve edits."};
         get('reset').click();
         if (!visible(get('saved'))) return {error:"Failed to return to the saved profile."};
+        if (checkProfileTools) {
+          document.querySelector('nav [data-index="1"]')?.click();
+          if (!visible(get('deleteProfile'))) return {error:"Select a named profile for the tool checks."};
+        }
       }
       return {ready, profiles:data.profiles.length, models:lead?.options.length, roles:data.profiles[0].roles.length};
       """
     web.callAsyncJavaScript(
-      script, arguments: ["response": response, "starting": starting, "testing": checkUI, "badges": badges], in: nil,
+      script, arguments: ["response": response, "starting": starting, "testing": checkUI,
+                          "checkProfileTools": checkProfileTools, "badges": badges], in: nil,
       in: .page
     ) { result in
       guard self.view === web else { return }

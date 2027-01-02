@@ -11,7 +11,7 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backend.codex_client import (codex_env, codex_executable, included_plugin, public_items,
                                   record_key, with_server)
-from backend.mcp_details import description, http_origin, locations
+from backend.mcp_details import description, http_origin, locations, verified_file
 
 
 def plugin_owners(call, cwd):
@@ -76,21 +76,65 @@ def server_records(servers, config, owners, home=None, versions=None):
     return sorted(records, key=lambda r: (r["plugin"].casefold(), r["name"].casefold()))
 
 
-def read_servers(executable, cwd, home, config):
-    result = subprocess.run([str(executable), "mcp", "list", "--json"], cwd=cwd, env=codex_env(home, executable),
+def list_servers(executable, cwd, home, scope=""):
+    args = ["-p", scope] if scope else []
+    result = subprocess.run([str(executable), *args, "mcp", "list", "--json"], cwd=cwd, env=codex_env(home, executable),
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=8, check=True)
     servers = json.loads(result.stdout)
     if not isinstance(servers, list):
         raise ValueError("Unexpected server inventory.")
+    return servers
+
+
+def server_path(item):
+    prefix = ("plugins", item["_pluginId"]) if item["category"] == "plugins" else ()
+    return (*prefix, "mcp_servers", item["name"])
+
+
+def overlay(base, local):
+    # Codex merges nested tables. Never serialize the merged config back to disk.
+    if not isinstance(base, dict) or not isinstance(local, dict):
+        return local
+    return base | {k:overlay(base.get(k), v) for k,v in local.items()}
+
+
+def read_servers(executable, cwd, home, config, *, scope="", profile=None):
+    servers = list_servers(executable, cwd, home, scope)
+    effective = overlay(config, profile) if scope else config
     owners = {}
     versions = {}
     issues = 0
-    if any(s.get("name") not in config.get("mcp_servers", {}) for s in servers):
+    if any(s.get("name") not in effective.get("mcp_servers", {}) for s in servers):
         try:
-            owners, versions = with_server(executable, cwd, lambda call: plugin_owners(call, cwd), 7, home)
+            owners, versions = with_server(executable, cwd, lambda call: plugin_owners(call, cwd), 7, home,
+                                           profile=profile)
         except (OSError, KeyError, ValueError, TypeError, AttributeError):
             issues = 1
-    return server_records(servers, config, owners, home, versions), issues
+    records = server_records(servers, effective, owners, home, versions)
+    if scope:
+        defaults = None
+        for item in records:
+            local, base = profile, config
+            for key in server_path(item):
+                local, base = local.get(key, {}), base.get(key, {})
+            item["overridden"] = "enabled" in local
+            if local:
+                path = verified_file(home / f"{scope}.config.toml")
+                if path:
+                    item["locations"].append({"label":"Profile settings", "path":str(path)})
+            if item["category"] == "personal":
+                # A server defined only in this profile has no global switch.
+                if not base:
+                    item["locations"] = [loc for loc in item["locations"] if loc["label"] != "Codex settings"]
+                item["globalEnabled"] = base.get("enabled", True) if base else None
+            elif item["overridden"] and item["category"] == "plugins":
+                # Plugin manifests can default to off. Ask Codex instead of guessing.
+                if defaults is None:
+                    defaults = {s["name"]:s["enabled"] for s in list_servers(executable, cwd, home)}
+                item["globalEnabled"] = defaults.get(item["name"])
+            else:
+                item["globalEnabled"] = item["enabled"]
+    return records, issues
 
 
 if __name__ == "__main__":

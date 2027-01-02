@@ -50,9 +50,20 @@ def codex_executable():
     raise FileNotFoundError("Codex CLI is unavailable.")
 
 
-def with_server(executable, cwd, query, timeout=10, home=None):
+def with_server(executable, cwd, query, timeout=10, home=None, *, profile=None):
     # Local, read-only queries. No TCP listener, conversation, model call or shell.
-    process = subprocess.Popen([str(executable), "app-server", "--stdio"], cwd=cwd,
+    # app-server doesn't accept -p. Forward only switches that change discovery.
+    # Keep private skill paths and all server settings off the command line.
+    options = []
+    if profile:
+        plugins = [f'{json.dumps(key, ensure_ascii=False)} = {{enabled = {str(value["enabled"]).lower()}}}'
+                   for key, value in profile.get("plugins", {}).items() if type(value.get("enabled")) is bool]
+        if plugins:
+            options.extend(["-c", "plugins={" + ", ".join(plugins) + "}"])
+        bundled = profile.get("skills", {}).get("bundled", {}).get("enabled")
+        if type(bundled) is bool:
+            options.extend(["-c", "skills.bundled.enabled=" + str(bundled).lower()])
+    process = subprocess.Popen([str(executable), *options, "app-server", "--stdio"], cwd=cwd,
                                env=codex_env(home, executable),
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     deadline = time.monotonic() + timeout
