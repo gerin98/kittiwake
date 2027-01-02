@@ -19,6 +19,36 @@ def mcp(path, label="Launch script", category="personal", transport="stdio"):
 
 
 class MissingGitTests(unittest.TestCase):
+    def test_frontmatter_names_are_available_without_git_and_never_expose_email(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("backend.tool_authors.git_executable", return_value=None):
+            path = Path(tmp)/"SKILL.md"
+            for field, name in (('author: "Ada Smith <ada@example.invalid>"', "Ada Smith"),
+                                ("metadata: # publisher\n  author: 'Ada O''Brien'", "Ada O'Brien"),
+                                ('author: Ada Smith # private note', "Ada Smith"),
+                                ('author: "Ada Smith" # private note', "Ada Smith")):
+                with self.subTest(field=field):
+                    path.write_text(f"---\nname: demo\n{field}\n---\n# Instructions\n")
+                    rows = [skill(path), skill(path, "plugins"), skill(path, "builtin")]
+                    add_git_authors("skills", rows)
+                    self.assertEqual(rows, [dict(skill(path), skillAuthor=name),
+                                            skill(path, "plugins"), skill(path, "builtin")])
+
+    def test_only_simple_frontmatter_author_fields_count(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("backend.tool_authors.git_executable", return_value=None):
+            path = Path(tmp)/"SKILL.md"
+            for text in ("author: Example", "# Instructions\n```yaml\n---\nauthor: Example\n---\n```",
+                         "---\nname: demo\n---\nauthor: Example", "---\nauthor: Example\n",
+                         "---\ndescription: |\n  author: Example\n---",
+                         "---\nmetadata:\n  description: |\n    author: Example\n---",
+                         "---\nauthor: null\n---", "---\nauthor: ~\n---",
+                         "---\nother:\n  author: Example\n---", "---\nauthor: [Example]\n---",
+                         "---\nmetadata:\n  author:\n    name: Example\n---"):
+                with self.subTest(text=text):
+                    path.write_text(text)
+                    rows = [skill(path)]
+                    add_git_authors("skills", rows)
+                    self.assertEqual(rows, [skill(path)])
+
     def test_mac_without_developer_tools_skips_git_launcher_and_keeps_catalog(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -57,6 +87,71 @@ class ToolAuthorTests(unittest.TestCase):
         self.git("add", "--all")
         self.git("-c", "user.name=Committer", "-c", "user.email=committer@example.invalid",
                  "commit", "--author", author, "-m", "private commit message")
+
+    def test_frontmatter_uses_effective_git_email_inside_and_outside_repositories(self):
+        self.git("config", "--global", "user.email", "global@example.invalid")
+        self.git("config", "--local", "user.email", "local@example.invalid")
+        self.git("config", "--local", "user.name", "Ada Smith")
+        local = self.repo/"SKILL.md"
+        outside = self.repo.parent/"SKILL.md"
+        local.write_text("---\nmetadata:\n  author: Ada Smith <LOCAL@example.invalid>\n---\n")
+        outside.write_text("---\nauthor: global@example.invalid\n---\n")
+        rows = [skill(local), skill(outside)]
+        add_git_authors("skills", rows)
+        self.assertEqual(rows, [dict(skill(local), skillAuthor="Ada Smith", suggestCustom=True),
+                                dict(skill(outside), suggestCustom=True)])
+
+        for author in ("Ada Smith", "Ada Smith <global@example.invalid>"):
+            with self.subTest(author=author):
+                local.write_text(f"---\nauthor: {author}\n---\n")
+                rows = [skill(local)]
+                add_git_authors("skills", rows)
+                self.assertEqual(rows, [dict(skill(local), skillAuthor="Ada Smith")])
+
+    def test_nonrepo_skills_match_global_and_inactive_conditional_git_emails_only(self):
+        home = self.repo.parent
+        included = home/"github.gitconfig"
+        included.write_text("[author]\nemail = github@example.invalid\n[user]\nsigningkey = key@example.invalid\n")
+        self.git("config", "--global", "user.email", "first@example.invalid")
+        self.git("config", "--global", "--add", "user.email", "second@example.invalid")
+        self.git("config", "--global", "remote.origin.url", "remote@example.invalid")
+        self.git("config", "--global", "includeIf.hasconfig:remote.*.url:https://github.com/**.path", str(included))
+        for folder, email, match in ((home, "first", True), (home, "second", True), (home, "github", True),
+                                     (home, "key", False), (home, "remote", False), (self.repo, "github", False)):
+            with self.subTest(folder=folder, email=email):
+                path = folder/"SKILL.md"
+                path.write_text(f"---\nauthor: {email}@example.invalid\n---\n")
+                rows = [skill(path)]
+                add_git_authors("skills", rows)
+                self.assertEqual(rows, [dict(skill(path), suggestCustom=True) if match else skill(path)])
+
+    def test_nested_xdg_includes_respect_repository_conditions(self):
+        home = self.repo.parent
+        config = home/"xdg/git/config"
+        config.parent.mkdir(parents=True)
+        config.write_text("[include]\npath = profiles/default\n")
+        profile = config.parent/"profiles/default"
+        profile.parent.mkdir()
+        profile.write_text('[includeIf "gitdir:~/tool sources/"]\npath = ~/work.gitconfig\n')
+        (home/"work.gitconfig").write_text("[user]\nemail = work@example.invalid\n")
+        other = home/"other"
+        self.git("init", "--quiet", str(other))
+        for folder, match in ((home, True), (self.repo, True), (other, False)):
+            with self.subTest(folder=folder):
+                path = folder/"SKILL.md"
+                path.write_text("---\nmetadata:\n  author: work@example.invalid\n---\n")
+                rows = [skill(path)]
+                add_git_authors("skills", rows)
+                self.assertEqual(rows, [dict(skill(path), suggestCustom=True) if match else skill(path)])
+
+    def test_commit_author_takes_precedence_over_matching_frontmatter(self):
+        path = self.repo/"SKILL.md"
+        path.write_text("---\nauthor: Self <local@example.invalid>\n---\n")
+        self.commit("Contributor <contributor@example.invalid>")
+        self.git("config", "user.email", "local@example.invalid")
+        rows = [skill(path)]
+        add_git_authors("skills", rows)
+        self.assertEqual(rows, [dict(skill(path), gitAuthor="Contributor")])
 
     def test_skill_uses_original_author_and_repository_email_despite_environment(self):
         path = self.repo/"SKILL.md"

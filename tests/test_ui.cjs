@@ -662,7 +662,7 @@ function returnFromGroup() {
       {...listed[1],key:'disabled',groupKey:'other',name:'notion:other',pluginMarketplace:'other',
         title:'Unavailable in this profile',disabledByPlugin:true,enabled:false,editable:false},
       {...listed[0],key:'foreign',groupKey:'foreign',name:'shared',title:'Shared',
-        path:'/example/shared/SKILL.md',gitAuthor:'Someone Else'}],
+        path:'/example/shared/SKILL.md',skillAuthor:'Someone Else <team>'}],
     mcps:[{...servers[0],...authored},...servers.slice(1),
       {...servers[1],key:'notes',plugin:'notion',pluginMarketplace:'garden',name:'<notes_server>'},
       {...servers[0],key:'profile',groupKey:'direct',profile:'everyday',locations:[
@@ -684,8 +684,12 @@ function returnFromGroup() {
   assert.match(els.catalogList.text,/catalog-pill tone-blue">Built-in</)
   assert.match(els.catalogDetails.text,/catalog-pill tone-teal">Personal</)
   acceptCustomSuggestion('skill',listed[0],/catalog-pill tone-teal">Personal</)
+  search('catalogSearch','someone else')
+  assert(els.catalogItem4 && !els.catalogItem0)
+  search('catalogSearch','')
   els.catalogItem4.onclick()
-  assert.match(els.catalogDetails.text,/Someone Else/)
+  assert.match(els.catalogDetails.text,/Skill author.*Someone Else &lt;team&gt;.*Listed in SKILL.md/)
+  assert.doesNotMatch(els.catalogDetails.text,/Git author|<team>/)
   assert(!els.suggestCustom)
   editCatalogGroup()
   els.catalogItem2.onclick()

@@ -29,6 +29,12 @@ Save one profile for quick fixes and another for code reviews. Choose a profile 
 - [**Plugins**](docs/skills-and-mcps.md#manage-installed-plugins) — Turn a plugin on or off for one profile or set the global default. Its individual skill and MCP settings stay intact.
 - [**Tool catalog**](docs/skills-and-mcps.md#browse-the-tool-catalog) — Look up sources and files or organize skills and MCP servers into groups while keeping your draft open.
 
+## Privacy
+
+**Kittiwake has no telemetry and collects no usage data.** Profile editing and Git author matching run locally without network requests. Kittiwake never uploads your settings, undo copy or Git email addresses.
+
+Optional update checks contact GitHub. Automatic checks are off by default. Kittiwake uses the installed Codex CLI to list tools, and that CLI can access the network independently. See [storage and privacy](docs/setup.md#storage-and-privacy) for details.
+
 ## Install on macOS
 
 [**Download the latest DMG for Apple silicon**](https://github.com/gerin98/kittiwake/releases/latest). You’ll need macOS 13+, Python 3.11+ and Codex. Sign in to Codex and open its model picker once.
@@ -48,7 +54,7 @@ To build it yourself, install Xcode Command Line Tools, clone this repository, c
 
 Choose **New profile**, name it `focus` and select **Create draft**. Choose **Review profile** → **Install profile**, then run `codex -p focus`.
 
-[Setup and updates](docs/setup.md) · [Troubleshooting](docs/setup.md#troubleshooting) · [Storage and privacy](docs/setup.md#storage-and-privacy)
+[Setup and updates](docs/setup.md) · [Troubleshooting](docs/setup.md#troubleshooting)
 
 **Before sharing a bug report**, remove private instructions, paths and credentials. Never attach your settings or undo file. [Report a security issue privately](SECURITY.md).
 

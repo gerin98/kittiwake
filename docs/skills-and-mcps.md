@@ -62,7 +62,16 @@ Kittiwake remembers moves on this Mac for the current Codex home. Directly confi
 
 When local history is available, **Git author** shows the author of the most recent commit that added the file at its current path. Kittiwake checks a personal skill’s `SKILL.md` or a directly configured MCP server’s verified local launch script, Python module or executable. It skips settings files and remote servers.
 
-If the author’s email [matches your Git email](setup.md#storage-and-privacy) and the tool is still in its original group, choose **Suggested group → Move to Custom…** in the details pane. The tool moves only after you confirm.
+Git history takes precedence. If Kittiwake can’t find a commit, **Skill author** can still show a name from a personal skill’s `SKILL.md`, even without Git. Use one `author` field at the top level or under `metadata` in the opening YAML block.
+
+```yaml
+metadata:
+  author: "Sam Rivera <sam@example.invalid>"
+```
+
+Use a plain name such as `author: Sam Rivera` for attribution alone. If you publish the skill, anyone with the file can read any email you include.
+
+With Git installed, a [matching author email](setup.md#storage-and-privacy) can trigger **Suggested group → Move to Custom…** for a tool still in its original group. The tool moves only after you confirm.
 
 ## Find a skill
 

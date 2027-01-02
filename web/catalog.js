@@ -235,11 +235,13 @@ const catalog = {
       if (!this.editing && !sameGroup) add('Group', inventory.groups[group]?.name, group)
       if (item.gitAuthor) {
         fields.push(`<dt>Git author</dt><dd>${esc(item.gitAuthor)}<small>Added this file at its current path.</small></dd>`)
+      } else if (kind === 'skills' && item.skillAuthor) {
+        fields.push(`<dt>Skill author</dt><dd>${esc(item.skillAuthor)}<small>Listed in SKILL.md.</small></dd>`)
       }
       if (!this.editing && this.canGroup(inventory, item, 'custom')) {
         fields.push(`<dt>Suggested group</dt><dd>
           <button class="plain" id="suggestCustom" aria-haspopup="dialog">Move to Custom…</button>
-          <small>The author’s email matches your Git email.</small></dd>`)
+          <small>The author’s email matches one of your Git identities.</small></dd>`)
       }
     }
     add('Marketplace', plugin?.marketplace || item.pluginMarketplace, kind === 'plugins' && !item.included ? 'marketplace' : null)

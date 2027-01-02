@@ -1,6 +1,9 @@
-"""Optional local Git attribution for files in the tool catalog."""
+"""Optional local Git and SKILL.md attribution for the tool catalog."""
+from functools import cache
+import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -21,6 +24,60 @@ def tool_file(kind, row):
             if location["label"] in ("Launch script", "Python module", "Executable"):
                 return verified_file(location["path"])
     return None
+
+
+def skill_author(path):
+    """Read only simple author strings in the opening SKILL.md frontmatter."""
+    try:
+        with path.open("rb") as stream:
+            header = stream.read(16384)
+        match = re.match(rb"\A---[ \t]*\r?\n(.*?)^---[ \t]*\r?(?:\n|\Z)", header, re.M | re.S)
+        if not match:
+            return "", ""
+        lines = match[1].decode("utf-8").splitlines()
+    except (OSError, UnicodeError):
+        return "", ""
+
+    # Accept top-level author or a direct child of metadata. Ignore nested
+    # examples, block scalars, aliases and complex YAML values.
+    metadata = False
+    indent = None
+    values = []
+    for line in lines:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        level = len(line) - len(line.lstrip(" "))
+        if level == 0:
+            metadata = re.fullmatch(r"metadata:(?:\s+#.*)?", line.rstrip()) is not None
+            indent = None
+        elif not metadata:
+            continue
+        elif indent is None:
+            indent = level
+        elif level != indent:
+            continue
+        field = re.fullmatch(r"author:\s+(.+)", line[level:])
+        if field:
+            values.append(field[1].strip())
+    if len(values) != 1:
+        return "", ""
+    value = values[0]
+    quoted = re.fullmatch(r'''('(?:[^']|'')*'|"(?:[^"\\]|\\.)*")(?:\s+#.*)?''', value)
+    if quoted:
+        try:
+            value = (quoted[1][1:-1].replace("''", "'") if value[0] == "'" else json.loads(quoted[1])).strip()
+        except ValueError:
+            return "", ""
+    else:
+        value = re.split(r"\s+#", value, maxsplit=1)[0]
+        if value.casefold() in ("", "~", "null", "true", "false") or value[0] in "'\"!&*|>#[{" or ": " in value:
+            return "", ""
+    name_email = re.fullmatch(r"([^<>@]*)<([^<>@\s]+@[^<>@\s]+)>", value)
+    if name_email:
+        return name_email[1].strip(), name_email[2]
+    if re.fullmatch(r"[^<>@\s]+@[^<>@\s]+", value):
+        return "", value
+    return value, ""
 
 
 def git_executable():
@@ -59,7 +116,7 @@ def git(executable, folder, deadline, *args):
         return ""
 
 
-def repository_info(executable, root, deadline):
+def configured_email(executable, root, deadline):
     # Use the configured author identity without falling back to a guessed
     # address based on the machine's login and hostname.
     config = git(executable, root, deadline, "config", "--null", "--get-regexp", r"^(author|user)\.email$")
@@ -67,22 +124,71 @@ def repository_info(executable, root, deadline):
     for field in config.split("\0"):
         key, _, value = field.partition("\n")
         emails[key] = value.strip().casefold()
-    identity = emails.get("author.email", emails.get("user.email", ""))
-    # In a shallow clone Git treats the oldest available commit like a root.
-    # Its author may never have touched this file.
-    complete = git(executable, root, deadline, "rev-parse", "--is-shallow-repository") == "false"
-    return identity, complete
+    return emails.get("author.email", emails.get("user.email", ""))
+
+
+def global_emails(executable, deadline):
+    """Outside a repository, also consider identities in conditional Git includes."""
+    home = Path.home()
+    xdg = Path(os.environ.get("XDG_CONFIG_HOME") or home/".config")
+    pending = [xdg/"git/config", home/".gitconfig"]
+    seen = set()
+    emails = set()
+    # Follow only the user's global config tree. Never use a path supplied
+    # by SKILL.md or a project to find additional identities.
+    while pending and len(seen) < 32 and time.monotonic() < deadline:
+        path = pending.pop()
+        file = verified_file(path)
+        if not file or file in seen:
+            continue
+        seen.add(file)
+        config = git(executable, home, deadline, "config", "--file", str(file), "--no-includes",
+                     "--null", "--get-regexp", r"^(user|author)\.email$|^include(if\..*)?\.path$")
+        for field in config.split("\0"):
+            key, _, value = field.partition("\n")
+            if key in ("user.email", "author.email"):
+                emails.add(value.strip().casefold())
+            elif value and key.endswith(".path"):
+                pending.append(home/value[2:] if value.startswith("~/") else path.parent/value)
+    return emails
 
 
 def add_git_authors(kind, rows):
     """Keep author emails inside this request. A match only suggests a local group."""
     deadline = time.monotonic() + 2
-    executable = None
-    repositories = {}
-    authors = {}
+
+    @cache
+    def executable():
+        return git_executable()
+
+    @cache
+    def identities(root):
+        if not executable():
+            return set()
+        if root:
+            return {configured_email(executable(), root, deadline)}
+        return global_emails(executable(), deadline)
+
+    @cache
+    def complete_history(root):
+        # The boundary of a shallow clone can look like a root commit.
+        return git(executable(), root, deadline, "rev-parse", "--is-shallow-repository") == "false"
+
+    @cache
+    def file_author(root, path):
+        if not root or not executable():
+            return ""
+        relative = str(path.relative_to(root))
+        # A deleted file's old history does not identify an untracked replacement.
+        entry = git(executable(), root, deadline, "ls-tree", "HEAD", "--", relative)
+        if not entry.startswith(("100644 blob ", "100755 blob ")):
+            return ""
+        return git(executable(), root, deadline, "-c", f"log.showRoot={complete_history(root)}",
+                   "log", "-1", "--diff-filter=A", "--no-renames", "--no-follow",
+                   "--no-show-signature", "--no-ext-diff", "--no-textconv", "--no-notes",
+                   "--format=%an%x00%ae", "HEAD", "--", relative)
+
     for row in rows:
-        if time.monotonic() >= deadline:
-            break
         path = tool_file(kind, row)
         if not path:
             continue
@@ -90,27 +196,16 @@ def add_git_authors(kind, rows):
             root = next((parent for parent in path.parents if (parent/".git").exists()), None)
         except OSError:
             continue
-        if not root:
+        author = file_author(root, path)
+        if author:
+            name, _, email = author.partition("\0")
+            field = "gitAuthor"
+        elif kind == "skills":
+            name, email = skill_author(path)
+            field = "skillAuthor"
+        else:
             continue
-        if executable is None:
-            executable = git_executable()
-            if not executable:
-                return
-        if root not in repositories:
-            repositories[root] = repository_info(executable, root, deadline)
-        identity, complete = repositories[root]
-        if path not in authors:
-            relative = str(path.relative_to(root))
-            # A deleted file's old history does not identify an untracked replacement.
-            entry = git(executable, root, deadline, "ls-tree", "HEAD", "--", relative)
-            if not entry.startswith(("100644 blob ", "100755 blob ")):
-                continue
-            authors[path] = git(executable, root, deadline, "-c", f"log.showRoot={complete}",
-                                "log", "-1", "--diff-filter=A", "--no-renames", "--no-follow",
-                                "--no-show-signature", "--no-ext-diff", "--no-textconv", "--no-notes",
-                                "--format=%an%x00%ae", "HEAD", "--", relative)
-        name, _, email = authors[path].partition("\0")
         if name and len(name) <= 100 and name.isprintable() and "@" not in name:
-            row["gitAuthor"] = name
-        if email and email.casefold() == identity:
+            row[field] = name
+        if email and email.casefold() in identities(root):
             row["suggestCustom"] = True

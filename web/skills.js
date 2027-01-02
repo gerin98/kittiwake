@@ -46,7 +46,7 @@ function pluginSummary(item) {
 
 function matchesTool(s, query) {
   return !query || [s.title, s.name, pluginName(s), s.description, s.short, s.path, transportType(s), s.endpoint,
-    s.marketplace, s.developer, s.gitAuthor, s.version, s.profile, ...(s.skills || []), ...(s.servers || []),
+    s.marketplace, s.developer, s.gitAuthor, s.skillAuthor, s.version, s.profile, ...(s.skills || []), ...(s.servers || []),
     ...(s.locations || []).flatMap(loc => [loc.label, loc.path]),
     s.included ? 'included with codex' : ''].some(v => v?.toLowerCase().includes(query))
 }
