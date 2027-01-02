@@ -325,6 +325,13 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
       }
       return
     }
+    if action == "overview" {
+      guard let id = body["id"] as? Int, let scope = body["scope"] as? String,
+        let kind = body["kind"] as? String, kind == "skills" || kind == "mcps"
+      else { return }
+      loadOverview(id, kind: kind, scope: scope, in: web)
+      return
+    }
     if checkUI && action != "load" { return fail("Unexpected action during the read-only check.") }
     if action == "subagentGuide" {
       NSWorkspace.shared.open(URL(string: "https://learn.chatgpt.com/docs/agent-configuration/subagents?surface=cli")!)
@@ -402,6 +409,25 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         guard current === web else { return }
         self.pending = nil
         self.display(response, in: web)
+      }
+    }
+  }
+
+  // A comparison must never replace an editing tab's list, grouping keys or Finder permissions.
+  private func loadOverview(_ id: Int, kind: String, scope: String, in web: WKWebView) {
+    let input = try? JSONSerialization.data(withJSONObject: ["action": kind, "scope": scope])
+    DispatchQueue.global(qos: .userInitiated).async {
+      let response = backend(input ?? Data(), path: editorPath)
+      DispatchQueue.main.async {
+        guard self.view === web else { return }
+        web.callAsyncJavaScript(
+          "window.receiveOverview(id, JSON.parse(response))",
+          arguments: ["id": id, "response": response], in: nil, in: .page
+        ) { result in
+          if case .failure = result, self.view === web {
+            web.evaluateJavaScript("window.receiveOverview(\(id), {error:'Couldn’t display the list. Try again.'})")
+          }
+        }
       }
     }
   }
@@ -559,6 +585,28 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
                   || expected.some(s => !get('mcpSwitch'+items.indexOf(s)))) return false;
               }
             }
+            if (scope) {
+              get('overviewNav').click();
+              const overview = get('overview');
+              if (overview.hidden || get('overviewScope').value !== scope || get('overviewCompare').value !== '') return false;
+              await new Promise(resolve => {
+                const observer = new MutationObserver(() => {
+                  if (overview.getAttribute('aria-busy') !== 'false') return;
+                  observer.disconnect();
+                  resolve();
+                });
+                observer.observe(overview, {attributes:true, attributeFilter:['aria-busy']});
+              });
+              for (const name of ['Mcps', 'Skills', 'Roles']) {
+                get('overview'+name).click();
+                if (!get('overviewWarning').hidden || !get('overview'+name).querySelector('b')
+                  || overview.scrollWidth > overview.clientWidth + 1) return false;
+                if (name === 'Mcps' && Number(get('overviewMcps').querySelector('b').textContent)
+                  !== items.filter(s => s.enabled).length) return false;
+              }
+              get('overviewBack').click();
+              if (!overview.hidden || get('editor').hidden) return false;
+            }
             return true;
           }
           const files = [...document.querySelectorAll('.skill-file code')].map(el => el.textContent);
@@ -640,7 +688,7 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
       if (!starting) return null;
       const visible = element => element && element.offsetWidth > 0 && element.offsetHeight > 0;
       const lead = document.getElementById('lead');
-      const ready = ['lead','modes','generic','genericEffort','limit','saved','new','skillsNav','mcpsNav','pluginsNav','reload','undo'].every(id=>visible(document.getElementById(id)))
+      const ready = ['lead','modes','generic','genericEffort','limit','saved','new','overviewNav','skillsNav','mcpsNav','pluginsNav','reload','undo'].every(id=>visible(document.getElementById(id)))
         && !document.getElementById('settingsNav')
         && document.querySelectorAll('[data-theme]').length === 3
         && !document.querySelector('aside').textContent.includes('available via Codex')
