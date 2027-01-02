@@ -31,7 +31,7 @@ class SkillInventoryTests(unittest.TestCase):
         self.assertRegex(result[0].pop("groupKey"), r"^[a-f0-9]{64}$")
         self.assertEqual(result, [
             dict(name="review", title="Notion Review", description=entry["description"],
-                 short="Check a draft", category="plugins", plugin="notion",
+                 short="Check a draft", category="plugins", plugin="notion", pluginMarketplace="openai-api-curated",
                  path="", enabled=True, editable=True, included=False)
         ])
 

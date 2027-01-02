@@ -54,13 +54,35 @@ class Inventory {
     this.scope = name
     this.invalidate(true)
   }
+  pendingPlugin(item) {
+    if (!item.pluginMarketplace) return
+    for (const change of inventories.plugins.drafts.get(this.scope)?.values() || []) {
+      if (change.name === pluginName(item)) return change.enabled ?? item.pluginGlobalEnabled
+    }
+  }
+  disabledByPlugin(item) {
+    // Preview deactivation immediately. A saved-off plugin must be enabled and
+    // rediscovered before its children can be edited safely.
+    return item.disabledByPlugin || this.pendingPlugin(item) === false
+  }
+  onlyServerBlocker() {
+    // An MCP save cannot turn off a live server hidden by a pending plugin
+    // change, or pin a server that won't appear until the plugin is enabled.
+    if (this.items.some(s => !s.editable && s.enabled)) return 'A managed server is enabled.'
+    if (this.items.some(s => s.disabledByPlugin ? this.pendingPlugin(s) === true : this.pendingPlugin(s) === false)) {
+      return this.fresh ? 'Install the profile or discard the plugin change first.' :
+        'Save or discard the plugin change first.'
+    }
+    return ''
+  }
   enabled(item) {
+    if (this.disabledByPlugin(item)) return false
     const change = this.changes.get(item.key)
     return change ? change.enabled ?? item.globalEnabled : item.enabled
   }
   stage(item, enabled, pin = false) {
     if (enabled === item.enabled && !(pin && !item.overridden)) this.changes.delete(item.key)
-    else this.changes.set(item.key, {enabled, name:item.name})
+    else this.changes.set(item.key, {enabled, name:this.id === 'plugins' ? item.name+'@'+item.marketplace : item.name})
   }
   payload(name) {
     return [...this.drafts.get(name)].map(([key, change]) => ({key, enabled:change.enabled}))
@@ -93,10 +115,10 @@ class Inventory {
         </div>
       </header>
       <div class="inventory-toolbar" id="${k}Toolbar">
-        ${this.id === 'plugins' ? '' : `<div class="tool-scope">
+        <div class="tool-scope">
           <label>Profile<select id="${k}Scope" aria-label="Profile for ${this.noun} switches"></select></label>
           <small id="${k}ScopeHint"></small>
-        </div>`}
+        </div>
         <div class="skill-tools" id="${k}Tools">
           <div id="${k}Filters" class="segments" role="group" aria-label="Filter by group"></div>
           ${this.id === 'mcps' ? '<select id="mcpSource" aria-label="Filter MCP servers by source"></select>' : ''}
@@ -118,7 +140,7 @@ class Inventory {
 
   open() {
     click(this.id+'Back', () => showPage('editor'))
-    if (this.element('Scope')) this.element('Scope').onchange = event => {
+    this.element('Scope').onchange = event => {
       const name = event.target.value
       if (working || name === this.scope || (!installed(name) && name !== p.name)) return
       // Keep the rendered list for visual continuity only. setToolScope still
@@ -227,7 +249,7 @@ class Inventory {
 
   hasMissingChanges() {
     return this.items && [...this.changes].some(([key, {enabled}]) =>
-      !this.items.some(item => item.key === key && item.editable && (enabled === null
+      !this.items.some(item => item.key === key && item.editable && (this.fresh || !this.disabledByPlugin(item)) && (enabled === null
         ? item.overridden && typeof item.globalEnabled === 'boolean'
         : item.enabled !== enabled || (this.scope && !item.overridden))))
   }
@@ -258,11 +280,9 @@ class Inventory {
     const switching = this.loading && results.inert
     const restorePosition = results.inert && !this.loading && this.items ? this.capturePosition() : null
     this.element('Tools').inert = this.element('Edits').inert = results.inert = switching
-    if (this.element('Scope')) {
-      this.element('ScopeHint').textContent = this.fresh ? 'These switches will be installed with the new profile.' :
-        this.scope ? 'Changes apply only to this profile. Other switches follow global defaults.' :
-        'Changes apply to all profiles that inherit these settings.'
-    }
+    this.element('ScopeHint').textContent = this.fresh ? 'These switches will be installed with the new profile.' :
+      this.scope ? 'Changes apply only to this profile. Other switches follow global defaults.' :
+      'Changes apply to all profiles that inherit these settings.'
     if (switching) {
       results.setAttribute('aria-busy', 'true')
       warning.hidden = true
@@ -314,12 +334,10 @@ class Inventory {
     const count = this.element('Count')
     const enabled = this.items?.filter(item => this.enabled(item)).length
     const scope = this.element('Scope')
-    if (scope) {
-      const profiles = installed(p.name) ? state.profiles : [...state.profiles, p]
-      scope.innerHTML = profiles.map(({name}) => `<option value="${esc(name)}">${esc(title(name))}${
-        installed(name) ? '' : ' (draft)'}${this.drafts.get(name)?.size ? ' •' : ''}</option>`).join('')
-      scope.value = this.scope
-    }
+    const profiles = installed(p.name) ? state.profiles : [...state.profiles, p]
+    scope.innerHTML = profiles.map(({name}) => `<option value="${esc(name)}">${esc(title(name))}${
+      installed(name) ? '' : ' (draft)'}${this.drafts.get(name)?.size ? ' •' : ''}</option>`).join('')
+    scope.value = this.scope
     count.textContent = this.items === null ? title(this.scope) :
       enabled+' of '+this.items.length+' '+this.noun+(this.items.length === 1 ? '' : 's')+
       (size ? ' selected' : ' enabled')+' · '+title(this.scope)
@@ -334,6 +352,7 @@ class Inventory {
       return
     }
     const query = this.query.trim().toLowerCase()
+    const onlyBlocked = this.id === 'mcps' && this.scope && this.onlyServerBlocker()
     const matches = []
     let html = ''
     for (const [key, group] of Object.entries(this.groups)) {
@@ -345,7 +364,7 @@ class Inventory {
           s.marketplace, s.developer, s.version, ...(s.skills || []), ...(s.servers || []),
           ...(s.locations || []).flatMap(loc => [loc.label, loc.path]),
           s.included ? 'included with codex' : ''].some(v => v?.toLowerCase().includes(query))) return
-        rows.push(this.row(s, i))
+        rows.push(this.row(s, i, onlyBlocked))
         matches.push(i)
       })
       if (rows.length) html += `<section class="skill-group" data-group="${key}">
@@ -364,7 +383,7 @@ class Inventory {
     for (const i of matches) {
       const item = this.items[i]
       const id = this.prefix+'Switch'+i
-      const locked = () => !item.editable || this.loading || this.error || this.issues || working
+      const locked = () => !item.editable || this.disabledByPlugin(item) || this.loading || this.error || this.issues || working
       click(id, () => {
         if (locked()) return
         this.stage(item, !this.enabled(item))
@@ -381,9 +400,9 @@ class Inventory {
         reportDirty()
       })
       if (this.id === 'mcps') click('mcpOnly'+i, () => {
-        if (locked() || this.items.some(s => !s.editable && s.enabled)) return
+        if (locked() || this.onlyServerBlocker()) return
         for (const server of this.items) {
-          if (server.editable) this.stage(server, server === item, true)
+          if (server.editable && !this.disabledByPlugin(server)) this.stage(server, server === item, true)
         }
         this.renderResults()
         $(id).focus({preventScroll:true})
@@ -399,7 +418,7 @@ class Inventory {
     }
   }
 
-  row(s, i) {
+  row(s, i, onlyBlocked) {
     const isSkill = this.id === 'skills'
     const label = s.title || s.name
     const identity = this.id === 'plugins' ? s.name+'@'+s.marketplace : s.name
@@ -411,20 +430,23 @@ class Inventory {
       origin ? `<span class="skill-origin">Source · ${origin.name}</span>` : ''
     const summary = isSkill ? s.short : s.description
     const transport = this.id === 'mcps' ? transportType(s)+(s.required ? ' · Required at startup' : '') : ''
-    const readOnly = !s.editable
+    const blocked = this.disabledByPlugin(s)
+    const readOnly = !s.editable || blocked
     const disabled = readOnly || this.loading || this.error || this.issues
     const override = changed ? this.changes.get(s.key).enabled !== null : s.overridden
-    const onlyBlocked = this.id === 'mcps' && this.items.some(item => !item.editable && item.enabled)
     const controls = this.scope && !readOnly ? `<div class="scope-controls">
       ${this.id === 'mcps' ? `<button class="plain" id="mcpOnly${i}" aria-label="Use only ${esc(identity)}"
-        title="${onlyBlocked ? 'A managed server is enabled.' : 'Disable all other listed servers, including filtered results.'}"
+        title="${onlyBlocked || 'Disable all other listed servers, including filtered results.'}"
         ${disabled || onlyBlocked ? 'disabled' : ''}>Only this server</button>` : ''}
       ${override && s.globalEnabled !== null ?
         `<button class="plain" id="${this.prefix}Inherit${i}" aria-label="Use global setting for ${esc(identity)}"
           ${disabled ? 'disabled' : ''}>Use global</button>` :
         `<small>${override || s.globalEnabled === null ? 'Profile' : 'Inherited'}</small>`}
     </div>` : ''
-    const tip = readOnly ? 'Managed outside these settings' : (on ? 'Disable ' : 'Enable ')+(this.id === 'plugins' ? identity : label)
+    const restoring = s.disabledByPlugin && this.pendingPlugin(s) === true
+    const blockedLabel = restoring ? 'Plugin activation pending' : 'Disabled by plugin'
+    const tip = blocked ? blockedLabel+' · '+pluginName(s) :
+      readOnly ? 'Managed outside these settings' : (on ? 'Disable ' : 'Enable ')+(this.id === 'plugins' ? identity : label)
     return `<article class="inventory-row ${this.prefix}-row${changed ? ' edited' : ''}" data-key="${esc(s.key || '')}">
       <div class="item-content">
         <div class="skill-heading">
@@ -432,8 +454,8 @@ class Inventory {
             ${this.loading ? 'disabled' : ''}>${esc(label)}${icon('info')}</button>
           ${s.name === label ? '' : '<code>'+esc(s.name)+'</code>'}
           ${transport ? '<span class="mcp-transport">'+esc(transport)+'</span>' : ''}
-          ${on ? '' : '<span class="disabled-tag">Disabled</span>'}
-          ${readOnly ? '<span class="disabled-tag">Managed</span>' : ''}
+          ${on ? '' : `<span class="disabled-tag">${blocked ? blockedLabel : 'Disabled'}</span>`}
+          ${readOnly && !blocked ? '<span class="disabled-tag">Managed</span>' : ''}
         </div>
         ${summary ? '<p>'+esc(summary)+'</p>' : ''}
         ${isSkill && s.category === 'personal' && s.path ? skillPath(s,i) : ''}
@@ -548,7 +570,7 @@ function receiveMcps(data) { inventories.mcps.receive(data) }
 function receivePlugins(data) { inventories.plugins.receive(data) }
 function hasSwitchChanges() { return Object.values(inventories).some(item => item.hasChanges) }
 
-const toolLists = [inventories.skills, inventories.mcps]
+const toolLists = Object.values(inventories)
 function setToolScope(name) {
   for (const list of toolLists) list.setScope(name)
 }
@@ -560,7 +582,7 @@ function switchSummary(name, enabled) {
 function refreshPluginTools() {
   // Invalidate even in-flight reads. Re-check pending switches against the new
   // list on next open, including when Undo restores a previously missing tool.
-  for (const list of toolLists) {
+  for (const list of [inventories.skills, inventories.mcps]) {
     list.invalidate(true)
     if (page === list.id) list.open()
   }
@@ -572,6 +594,18 @@ function pluginSummary(s) {
   return parts.some(Boolean) ? '<small class="plugin-summary">'+esc(parts.filter(Boolean).join(' · '))+'</small>' : ''
 }
 
+function pluginName(s) {
+  return s.pluginMarketplace ? s.plugin+'@'+s.pluginMarketplace : s.plugin
+}
+
+function pluginNotice(list, s) {
+  if (!list.disabledByPlugin(s)) return ''
+  const pending = list.pendingPlugin(s)
+  const action = pending === true ? (list.fresh ? 'Install the profile' : 'Save the change on Plugins') :
+    pending === false ? 'Discard the change on Plugins' : 'Enable the plugin on Plugins'
+  return `<small>Disabled by plugin · ${esc(pluginName(s))}. ${action} to restore this tool’s saved setting.</small>`
+}
+
 function showPlugin(s) {
   const section = (heading, items) => items?.length ?
     `<div class="plugin-tools"><b>${heading}</b>${items.map(name => '<code>'+esc(name)+'</code>').join('')}</div>` : ''
@@ -579,7 +613,7 @@ function showPlugin(s) {
   const tools = s.skills && s.servers ? section('Skills',s.skills)+section('MCP servers',s.servers) :
     '<small>Tool details unavailable. Refresh the list to try again.</small>'
   const note = s.editable ? 'Disabling this plugin keeps it installed and preserves its tool settings.' :
-    'This plugin is managed outside your global settings or restricted by Codex.'
+    'This plugin is managed outside your settings or restricted by Codex.'
   popup(s.title, `<div class="skill-detail plugin-detail">
     <code>${esc(s.name)}@${esc(s.marketplace)}</code>
     <small>${esc(byline)} in saved settings</small>
@@ -604,6 +638,7 @@ function bindSkillDetails(s,i) {
     popup(s.title, `<div class="skill-detail"><code>${esc(s.name)}</code>
       <p>${esc(s.description || s.short || 'No description provided.')}</p>
       <small>Source · ${esc(origin)}</small>
+      ${pluginNotice(list, s)}
       ${list.groupChoice(s)}
       <small id="skillStatus" role="status"></small>
     </div>`, 'Done')
@@ -666,12 +701,12 @@ function showServer(s) {
   }
   popup(s.name, `<div class="skill-detail mcp-detail">
     <p>${esc(s.description || 'Provides tools to Codex.')}</p>
-    <small>${esc(transportType(s))} · ${s.enabled ? 'Enabled' : 'Disabled'} in saved settings</small>
+    ${pluginNotice(list, s) || `<small>${esc(transportType(s))} · ${s.enabled ? 'Enabled' : 'Disabled'} in saved settings</small>`}
     <small>${source} ${note}</small>
     ${s.required ? '<small>This server is required at startup while enabled.</small>' : ''}
     ${list.groupChoice(s)}
     <div class="mcp-locations">${locations.map((loc,i) => locationLine(s, loc, 'Detail'+i)).join('')}</div>
-    ${s.plugin ? '<small>Turning off this server leaves its plugin and skills installed.</small>' : ''}
+    ${s.plugin && !list.disabledByPlugin(s) ? '<small>Turning off this server leaves its plugin and skills installed.</small>' : ''}
     <small id="mcpStatus" role="status"></small>
   </div>`, 'Done')
   list.bindGroupChoice(s)

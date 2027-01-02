@@ -33,8 +33,19 @@ def record_key(*values):
     return hashlib.sha256(json.dumps(values, ensure_ascii=True).encode()).hexdigest()
 
 
-def public_items(records):
-    return [{k:v for k,v in item.items() if not k.startswith("_")} for item in records]
+def public_items(records, *, global_plugins=None):
+    result = []
+    for item in records:
+        fields = {k:v for k,v in item.items() if not k.startswith("_")}
+        if item.get("plugin") and "@" in item.get("_pluginId", ""):
+            fields["pluginMarketplace"] = item["_pluginId"].partition("@")[2]
+            # A pending "Use global" must follow later default saves and Undo
+            # even when the Plugins page hasn't been opened in this profile.
+            settings = (global_plugins or {}).get(item["_pluginId"])
+            if isinstance(settings, dict) and type(settings.get("enabled")) is bool:
+                fields["pluginGlobalEnabled"] = settings["enabled"]
+        result.append(fields)
+    return result
 
 
 def codex_executable():
@@ -50,16 +61,18 @@ def codex_executable():
     raise FileNotFoundError("Codex CLI is unavailable.")
 
 
+def plugin_options(profile):
+    # Forward only activation flags. Keep private server settings off the command line.
+    plugins = [f'{json.dumps(key, ensure_ascii=False)} = {{enabled = {str(value["enabled"]).lower()}}}'
+               for key, value in profile.get("plugins", {}).items() if type(value.get("enabled")) is bool]
+    return ["-c", "plugins={" + ", ".join(plugins) + "}"] if plugins else []
+
+
 def with_server(executable, cwd, query, timeout=10, home=None, *, profile=None):
     # Local, read-only queries. No TCP listener, conversation, model call or shell.
     # app-server doesn't accept -p. Forward only switches that change discovery.
-    # Keep private skill paths and all server settings off the command line.
-    options = []
+    options = plugin_options(profile) if profile else []
     if profile:
-        plugins = [f'{json.dumps(key, ensure_ascii=False)} = {{enabled = {str(value["enabled"]).lower()}}}'
-                   for key, value in profile.get("plugins", {}).items() if type(value.get("enabled")) is bool]
-        if plugins:
-            options.extend(["-c", "plugins={" + ", ".join(plugins) + "}"])
         bundled = profile.get("skills", {}).get("bundled", {}).get("enabled")
         if type(bundled) is bool:
             options.extend(["-c", "skills.bundled.enabled=" + str(bundled).lower()])

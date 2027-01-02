@@ -2,7 +2,7 @@
 
 # Profiles and specialists
 
-A named profile lets you choose models, reasoning modes, specialists, skills and MCP servers while keeping your global defaults intact. Select the profile in the sidebar to see its settings and copy its launch command.
+A named profile lets you choose models, reasoning modes, specialists, skills, MCP servers and plugins while keeping your global defaults intact. Select the profile in the sidebar to see its settings and copy its launch command.
 
 [Create a profile](#create-a-profile) · [Edit profile details](#edit-profile-details) · [Delete a profile](#delete-a-profile) · [Modes](#modes-and-appearance) · [Specialists](#subagents-and-specialists) · [Undo](#reload-discard-and-undo)
 
@@ -10,7 +10,7 @@ A named profile lets you choose models, reasoning modes, specialists, skills and
 
 1. Start with **Global defaults** or an existing profile. Choose **New profile**, enter a unique name such as `focus` and choose **Create draft**.
 2. Choose the lead model, mode and reasoning effort. Set the defaults for subagents and the maximum number that can run at once. Adjust individual specialists as needed.
-3. To customize tools, open **Skills** or **MCPs**. Check that **Profile** shows your draft and adjust the switches.
+3. To customize tools, open **Skills**, **MCPs** or **Plugins**. Check that **Profile** shows your draft and adjust the switches.
 4. Choose **Review profile**. Check the settings, tool choices and affected files, then choose **Install profile**.
 5. Use the copy button beside the launch command or start the example profile in Terminal.
 
@@ -18,7 +18,7 @@ A named profile lets you choose models, reasoning modes, specialists, skills and
 codex -p focus
 ```
 
-New profiles copy the model and agent choices shown in the editor, including private specialist definitions. [Skills and MCP servers](skills-and-mcps.md#turn-tools-on-or-off) start from saved global defaults, even when you copy another profile. See [how to set up a travel profile with just the flight server](skills-and-mcps.md#use-only-the-flight-server-in-a-travel-profile).
+New profiles copy the model and agent choices shown in the editor, including private specialist definitions. [Tool switches](skills-and-mcps.md#turn-tools-on-or-off) start from saved global defaults, even when you copy another profile. See [how to set up a travel profile with just the flight server](skills-and-mcps.md#use-only-the-flight-server-in-a-travel-profile).
 
 If the CLI warns that `--profile` requires embedded mode, the profile still loads. To explicitly run without the shared background server, use `codex --no-daemon -p focus`. See the [Codex CLI reference](https://learn.chatgpt.com/docs/developer-commands?surface=cli).
 
@@ -26,7 +26,7 @@ If the CLI warns that `--profile` requires embedded mode, the profile still load
 
 **No pending changes** means the editor matches the saved settings. Edit a setting to reveal **Review changes**, then check the affected files before confirming. Unrelated settings stay in place. Start a new Codex session to use your changes.
 
-For a saved profile, review and save tool switches separately on **Skills** and **MCPs**. A dot in the sidebar marks each page with pending switches.
+For a saved profile, review and save tool switches separately on **Skills**, **MCPs** and **Plugins**. A dot in the sidebar marks each page with pending switches.
 
 Choose **Use as default** on a saved profile to apply its model choices without a CLI flag. Review the changes to the global model, subagent defaults and shared specialists. Other profiles can inherit these changes. Private specialists and tool overrides stay with their profile.
 
@@ -120,7 +120,7 @@ Colors adapt to the theme. Profiles that share a definition file share its icon.
 ## Reload, discard and undo
 
 - **Discard** drops unsaved edits to the current draft.
-- **Reload settings** rereads profiles, specialist files and the model cache. It asks before discarding drafts across pages and refreshes skills and MCPs when you open them. The undo point stays intact.
+- **Reload settings** rereads profiles, specialist files and the model cache. It asks before discarding drafts across pages and refreshes each tool list when you open it. The undo point stays intact.
 - **Undo last save** asks before restoring every file affected by the latest save. It can remove a new profile or bring back a deleted specialist. Undo stops if an affected file changed after the save.
 
-There’s one [undo point](setup.md#storage-and-privacy) across profiles, specialists, skills and MCP servers. It survives a restart. The next save replaces it, and using Undo clears it. To discard the copy without restoring old settings, choose **Kittiwake → Settings → Delete undo copy** and confirm.
+There’s one [undo point](setup.md#storage-and-privacy) across profiles, specialists, skills, MCP servers and plugins. It survives a restart. The next save replaces it, and using Undo clears it. To discard the copy without restoring old settings, choose **Kittiwake → Settings → Delete undo copy** and confirm.

@@ -58,7 +58,7 @@ def set_flag(text, path, enabled, index=None, *, remove_table=False):
         return text + ("" if not text or text.endswith("\n") else nl) + nl + f"[{section}]{nl}enabled = {value}{nl}"
     stop = next((i for i, _ in fields if i > start), len(lines))
     if remove_table:
-        # Only a skill selector + flag, or an MCP table containing just the flag.
+        # Only a skill selector + flag, or a table containing just the flag.
         # Leave adjacent comments in place. The caller verifies the parsed result.
         lines[start:stop] = [line for line in lines[start+1:stop]
                              if not line.strip() or line.lstrip().startswith("#")]
@@ -97,6 +97,9 @@ def profile_skills(records, profile, home):
     for item in records:
         matches = list(matching_rules(rules, item, home))
         item["overridden"] = bool(matches)
+        if item.get("disabledByPlugin"):
+            item["globalEnabled"] = None
+            continue
         item["globalEnabled"] = item["enabled"]
         if matches:
             item["enabled"] = rules[matches[-1]]["enabled"]
@@ -140,19 +143,27 @@ def set_skill(text, expected, item, enabled, unique, home):
                                     "enabled = "+str(enabled).lower(), ""))
 
 
-def set_server(text, expected, item, enabled, scoped):
+def switch_path(kind, item):
+    return ("plugins", item["_pluginId"]) if kind == "plugins" else server_path(item)
+
+
+def set_scoped_flag(text, expected, path, item, enabled):
+    # The fresh, effective inventory verified ownership. Only write the flag.
+    settings = expected
+    for key in path:
+        settings = settings.setdefault(key, {})
+        require(isinstance(settings, dict))
+    if enabled is None:
+        require(settings.pop("enabled", None) is item["enabled"])
+        return set_flag(text, path, None, remove_table=not settings)
+    settings["enabled"] = enabled
+    return set_flag(text, path, enabled)
+
+
+def set_server(text, expected, item, enabled):
     name = item["name"]
     path = server_path(item)
-    if scoped:
-        # The fresh, effective inventory verified ownership. Only write the flag.
-        settings = expected
-        for key in path:
-            settings = settings.setdefault(key, {})
-            require(isinstance(settings, dict))
-        if enabled is None:
-            require(settings.pop("enabled", None) is item["enabled"])
-            return set_flag(text, path, None, remove_table=not settings)
-    elif item["category"] == "personal":
+    if item["category"] == "personal":
         settings = expected.get("mcp_servers", {}).get(name)
         require(isinstance(settings, dict) and ("command" in settings or "url" in settings),
                 "The MCP server definition has changed. Refresh the list.")
@@ -189,7 +200,6 @@ def prune_implicit_tables(expected, actual, path):
 
 def update_settings(data, kind, changes, records, *, scoped=False, home=None):
     require(kind in LIBRARIES and isinstance(changes, list) and changes, "No valid switches selected.")
-    require(not scoped or kind != "plugins", "Plugin switches are global.")
     by_key = {s["key"]:s for s in records}
     counts = Counter(s["name"] for s in records)
     require(len(by_key) == len(records), "Ambiguous entries. Refresh the list.")
@@ -210,14 +220,16 @@ def update_settings(data, kind, changes, records, *, scoped=False, home=None):
         if enabled is None:
             require(item.get("overridden") and type(item.get("globalEnabled")) is bool,
                     "This switch cannot safely inherit global defaults.")
-            removed.append(("skills",) if kind == "skills" else server_path(item))
+            removed.append(("skills",) if kind == "skills" else switch_path(kind, item))
         previous = text
         if kind == "skills":
             text = set_skill(text, expected, item, enabled, counts[item["name"]] == 1, home)
+        elif scoped:
+            text = set_scoped_flag(text, expected, switch_path(kind, item), item, enabled)
         elif kind == "plugins":
             text = set_plugin(text, expected, item, enabled)
         else:
-            text = set_server(text, expected, item, enabled, scoped)
+            text = set_server(text, expected, item, enabled)
         require(text != previous, "A different rule controls this item. Review the override before changing it.")
     try:
         actual = tomllib.loads(text)
@@ -229,9 +241,8 @@ def update_settings(data, kind, changes, records, *, scoped=False, home=None):
     return text.encode("utf-8")
 
 
-def library_records(home, data, kind, scope="", local=b""):
+def library_records(home, data, kind, scope="", local=b"", *, details=False):
     require(kind in LIBRARIES, "Unknown inventory.")
-    require(not scope or kind != "plugins", "Plugin switches are global.")
     try:
         executable = codex_executable()
         profile = tomllib.loads(local.decode("utf-8")) if scope else None
@@ -242,7 +253,7 @@ def library_records(home, data, kind, scope="", local=b""):
             return records, issues
         config = tomllib.loads(data.decode("utf-8"))
         if kind == "plugins":
-            return read_plugins(executable, Path.home(), home, config)
+            return read_plugins(executable, Path.home(), home, config, profile=profile, details=details)
         try:
             return read_servers(executable, Path.home(), home, config, scope=scope, profile=profile)
         except subprocess.CalledProcessError:

@@ -199,6 +199,7 @@ function confirmReview(res) {
   }
   const files = res.files.map(f => (res.removed?.includes(f) ? 'Remove ' : 'Write ')+f)
   const notes = []
+  if (review.tools?.plugins) notes.push('Disabled plugins keep their individual skill and MCP settings.')
   if (global && p.name && p.roles.some(role => !sharedRole(role))) notes.push('Profile-only specialists stay in '+esc(title(p.name))+'.')
   if (res.files.some(f => f.startsWith('profile-editor-roles/') && !res.removed?.includes(f) && !additions.some(r => f === specialPath(r.name)))) {
     notes.push('Specialist overrides include a copy of their instructions.')
@@ -331,7 +332,7 @@ function duplicate() {
   const fresh = !installed(p.name)
   const intro = fresh ? `<p>This replaces the unsaved ${esc(title(p.name))} draft and keeps its model, agent and tool choices.</p>` :
     `<p>Start with the model and agent settings shown for ${esc(title(p.name))}.</p>
-    <p>Skills and MCPs start with global defaults. Choose switches on those pages before installing the profile.</p>
+    <p>Skills, MCPs and plugins start with global defaults. Choose switches on those pages before installing the profile.</p>
     ${p.roles.some(r => r.remove) ? '<p>Creating a profile leaves existing files unchanged. The new profile inherits saved global specialists.</p>' : ''}`
   popup('New profile', `${intro}
     <label>Profile name<input id="name" required maxlength="64" placeholder="e.g. release-review"

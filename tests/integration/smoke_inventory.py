@@ -68,6 +68,30 @@ enabled = false # keep inline comment
     return home
 
 
+def check_blocked_children(home, scope, previous=None):
+    for kind, personal, children in (("skills", "harvest", ("orchard:harvest", "orchard:sibling")),
+                                     ("mcps", "local_demo", ("orchard_live", "orchard_off"))):
+        data = request(home, dict(action=kind, scope=scope))
+        assert not data["issues"]
+        rows = {row["name"]:row for row in data[kind]}
+        assert rows[personal]["editable"] and not rows[personal].get("disabledByPlugin")
+        for name in children:
+            row = rows[name]
+            assert row["disabledByPlugin"] and not row["editable"] and not row["enabled"], (scope, name)
+            assert (row["plugin"], row["pluginMarketplace"]) == ("orchard", "garden")
+            if previous:
+                assert row["key"] == previous[kind][name]["key"], (scope, kind, name)
+        # Reject a stale child switch even if the UI hasn't refreshed since disabling the plugin.
+        state = request(home, {"action":"load"})
+        try:
+            request(home, dict(action="preview", library=kind, scope=scope, revision=state["revision"],
+                               changes=[dict(key=rows[children[0]]["key"], enabled=True)]))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Disabled plugin allowed a child edit")
+
+
 def run_tests(root, home):
     config = home/"config.toml"
     initial = config.read_bytes()
@@ -100,6 +124,8 @@ def run_tests(root, home):
         ("plugins", {"orchard":False}),
     ):
         before = load(kind)
+        if kind == "plugins":
+            children = {library:load(library) for library in ("skills", "mcps")}
         assert targets.keys() <= before.keys(), (kind, list(before))
         for key in targets:
             assert before[key]["editable"], (key, before[key]["category"])
@@ -126,6 +152,7 @@ def run_tests(root, home):
             assert config.read_bytes() == initial.replace(b"enabled = true", b"enabled = false", 1)
             assert not load("skills").get("orchard:harvest", {}).get("enabled")
             assert not load("mcps").get("orchard_live", {}).get("enabled")
+            check_blocked_children(home, "", children)
         saved, journal = config.read_bytes(), (home/UNDO).read_bytes()
         for stale in (dict(plan,action="save"), dict(plan,action="save",revision=result["revision"]),
                       dict(plan,action="save",revision=result["revision"],changes=[{"key":"bogus","enabled":False}])):
@@ -193,6 +220,7 @@ enabled = false
             assert rows[name]["enabled"] is enabled and observed[name] is enabled, (kind, name)
             assert rows[name]["overridden"] is (name in overrides), (kind, name)
         assert all(path.read_bytes() == contents for path, contents in untouched.items())
+        return rows
 
     for kind, defaults, targets in (
         ("mcps", {"local_demo":True, "local_off":False, "orchard_live":True, "orchard_off":False},
@@ -221,6 +249,64 @@ enabled = false
         verify(kind, defaults | targets, targets)
         print(kind, "profile switches, CLI agreement, inheritance, isolation and exact Undo passed")
 
+    # Give each list an enabled and disabled plugin child, including overrides.
+    put(profile, '''model_reasoning_effort = "medium"
+[[skills.config]]
+name = "orchard:harvest"
+enabled = false
+[[skills.config]]
+name = "orchard:sibling"
+enabled = true
+[plugins."orchard@garden".mcp_servers.orchard_live]
+enabled = false
+[plugins."orchard@garden".mcp_servers.orchard_off]
+enabled = true
+''')
+    before = profile.read_bytes()
+
+    def verify_plugin(default, overridden):
+        enabled = not default if overridden else default
+        row = inventory("plugins")["orchard"]
+        assert row["editable"] and row["enabled"] is enabled and row["overridden"] is overridden
+        assert row["globalEnabled"] is default
+        if enabled:
+            skills = {"orchard:harvest":False, "orchard:sibling":True}
+            servers = {"orchard_live":False, "orchard_off":True}
+            skill_rows = verify("skills", skills, skills)
+            rows = verify("mcps", servers, servers)
+            assert skill_rows["orchard:harvest"]["pluginGlobalEnabled"] is default
+            assert rows["orchard_live"]["pluginGlobalEnabled"] is default
+            assert rows["orchard_live"]["globalEnabled"] is True
+            assert rows["orchard_off"]["globalEnabled"] is False
+        else:
+            check_blocked_children(home, "everyday")
+            assert "- orchard:" not in cli("debug", "prompt-input")
+            assert not any(s["name"].startswith("orchard_") for s in json.loads(cli("mcp", "list", "--json")))
+        assert all(path.read_bytes() == contents for path, contents in untouched.items())
+
+    for default in (True, False):
+        if not default:
+            untouched[config] = untouched[config].replace(b"enabled = true", b"enabled = false", 1)
+            config.write_bytes(untouched[config])
+        profile.write_bytes(before)
+        row = inventory("plugins")["orchard"]
+        assert row["enabled"] is default and not row["overridden"]
+        state = request(home, {"action":"load"})
+        change = dict(key=row["key"], enabled=not default)
+        plan = dict(library="plugins", scope="everyday", changes=[change], revision=state["revision"])
+        assert request(home, dict(plan, action="preview")) == {"files":[profile.name], "removed":[]}
+        assert profile.read_bytes() == before
+        saved = request(home, dict(plan, action="save"))
+        verify_plugin(default, True)
+        overridden = profile.read_bytes()
+        reset = request(home, dict(plan, action="save", revision=saved["revision"],
+                                   changes=[dict(change, enabled=None)]))
+        assert tomllib.loads(profile.read_text()) == tomllib.loads(before.decode())
+        verify_plugin(default, False)
+        request(home, dict(action="undo", revision=reset["revision"]))
+        assert profile.read_bytes() == overridden
+    print("plugins profile switches, blocked children, saved preferences, CLI agreement and Undo passed")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
@@ -233,7 +319,13 @@ if __name__ == "__main__":
             if options.check_ui:
                 (root/".local/bin/python3").symlink_to(sys.executable)
                 binary = Path(__file__).resolve().parents[2]/"Kittiwake.app/Contents/MacOS/Kittiwake"
-                for args in (["--check-plugins"], ["--check-profile-tools"]):
-                    subprocess.run([binary, "--check-ui", "--check-skills", "--check-mcps", *args],
-                                   check=True, timeout=90)
+                args = [binary, "--check-ui", "--check-skills", "--check-mcps", "--check-plugins"]
+                subprocess.run(args, check=True, timeout=90)
+                profile = home/"everyday.config.toml"
+                original = profile.read_text()
+                put(profile, original + '\n[plugins."orchard@garden"]\nenabled = false\n')
+                try:
+                    subprocess.run([*args, "--check-profile-tools"], check=True, timeout=90)
+                finally:
+                    put(profile, original)
             run_tests(root, home)

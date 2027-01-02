@@ -17,7 +17,7 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backend import EditorError, delegation
 from backend.codex_client import public_items
-from backend.library_config import library_plan, library_records
+from backend.library_config import LIBRARIES, library_plan, library_records
 from backend.profile_catalog import (CATALOG, DIRECTORY, catalog_path, fingerprint, read_pin,
                                      protect_shared, regular, snapshot, ultra_default)
 
@@ -602,10 +602,13 @@ def process_request(home, message):
     files = read_files(home)
     action = message["action"]
     scope = message.get("scope", "")
-    if action in ("skills", "mcps"):
+    if action in LIBRARIES:
         target = library_target(files, scope)
-        items, issues = library_records(home, files.get("config.toml", b""), action, scope, files.get(target, b""))
-        return {action:public_items(items), "issues":issues}
+        defaults = files.get("config.toml", b"")
+        items, issues = library_records(home, defaults, action, scope, files.get(target, b""),
+                                        details=message.get("details", True))
+        plugins = doc(defaults).get("plugins") if scope and action != "plugins" else None
+        return {action:public_items(items, global_plugins=plugins), "issues":issues}
     cache = home/"models_cache.json"
     try:
         catalog = json.loads(cache.read_bytes())
@@ -672,7 +675,7 @@ def process_request(home, message):
                 target = filename(draft["name"])
                 tools = draft["tools"]
                 check(draft["name"] and target not in files and isinstance(tools, dict)
-                      and tools and tools.keys() <= {"mcps", "skills"}, "Invalid new profile switches.")
+                      and tools and tools.keys() <= set(LIBRARIES), "Invalid new profile switches.")
                 for kind, switches in tools.items():
                     changes[target] = library_plan(home, files.get("config.toml", b""), kind, switches,
                                                    local=changes[target], new=True)

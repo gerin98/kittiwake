@@ -327,7 +327,7 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     }
     if action == "overview" {
       guard let id = body["id"] as? Int, let scope = body["scope"] as? String,
-        let kind = body["kind"] as? String, kind == "skills" || kind == "mcps"
+        let kind = body["kind"] as? String, inventoryScripts[kind] != nil
       else { return }
       loadOverview(id, kind: kind, scope: scope, in: web)
       return
@@ -415,7 +415,7 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
 
   // A comparison must never replace an editing tab's list, grouping keys or Finder permissions.
   private func loadOverview(_ id: Int, kind: String, scope: String, in web: WKWebView) {
-    let input = try? JSONSerialization.data(withJSONObject: ["action": kind, "scope": scope])
+    let input = try? JSONSerialization.data(withJSONObject: ["action": kind, "scope": scope, "details": false])
     DispatchQueue.global(qos: .userInitiated).async {
       let response = backend(input ?? Data(), path: editorPath)
       DispatchQueue.main.async {
@@ -487,7 +487,7 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
           const items = data[kind];
           if (rows.length !== items.length || page.scrollWidth > page.clientWidth + 1) return false;
           const prefix = kind.slice(0,-1);
-          if (kind !== 'plugins' && get(prefix+'Scope')?.value !== scope) return false;
+          if (get(prefix+'Scope')?.value !== scope) return false;
           const skillGroup = item => skillGroups[item.key] || item.category;
           let checkedCancel = false;
           for (const [i,item] of items.entries()) {
@@ -512,6 +512,8 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
             }
             const group = kind === 'skills' ? skillGroup(item) : customKeys.includes(item.key) ? 'custom' : 'installed';
             if (row.closest('section')?.dataset.group !== group) return false;
+            if (item.disabledByPlugin && (!control.disabled || item.enabled
+              || !row.textContent.includes('Disabled by plugin'))) return false;
             get(prefix+'Info'+i).click();
             const dialog = get('modal');
             if (!dialog.open || get(prefix+'Group'+group)?.getAttribute('aria-pressed') !== 'true'
@@ -597,7 +599,7 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
                 });
                 observer.observe(overview, {attributes:true, attributeFilter:['aria-busy']});
               });
-              for (const name of ['Mcps', 'Skills', 'Roles']) {
+              for (const name of ['Mcps', 'Skills', 'Plugins', 'Roles']) {
                 get('overview'+name).click();
                 if (!get('overviewWarning').hidden || !get('overview'+name).querySelector('b')
                   || overview.scrollWidth > overview.clientWidth + 1) return false;

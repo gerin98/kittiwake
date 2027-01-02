@@ -14,7 +14,7 @@ def label(value):
     return value.strip() if isinstance(value, str) else ""
 
 
-def plugin_records(marketplaces, config):
+def plugin_records(marketplaces, config, profile=None):
     seen = set()
     items = []
     for catalog in marketplaces:
@@ -28,7 +28,9 @@ def plugin_records(marketplaces, config):
                 raise ValueError("Ambiguous plugin inventory.")
             seen.add(owner)
             settings = config.get("plugins", {}).get(owner)
-            editable = (isinstance(settings, dict) and settings.get("enabled") is enabled
+            default = settings.get("enabled") if isinstance(settings, dict) else None
+            local = (profile or {}).get("plugins", {}).get(owner, {})
+            editable = (type(default) is bool and local.get("enabled", default) is enabled
                         and plugin.get("availability") == "AVAILABLE"
                         and plugin.get("installPolicy") == "AVAILABLE"
                         and not plugin.get("disabledReason"))
@@ -42,10 +44,12 @@ def plugin_records(marketplaces, config):
                               included=included, category="included" if included else "marketplace",
                               enabled=enabled, editable=editable, _pluginId=owner,
                               _marketplacePath=catalog.get("path")))
+            if profile is not None:
+                items[-1].update(overridden="enabled" in local, globalEnabled=default if type(default) is bool else None)
     return sorted(items, key=lambda r: (r["title"].casefold(), r["marketplace"].casefold()))
 
 
-def add_details(call, item):
+def plugin_detail(call, item):
     # Remote-only marketplaces may have no local manifest. Never use a URL or
     # values from the web view to request additional plugin information.
     path = item["_marketplacePath"]
@@ -56,26 +60,47 @@ def add_details(call, item):
     if (summary["id"] != item["_pluginId"] or
             label(summary.get("localVersion")) != item["version"]):
         return
-    skills = sorted(s["name"] for s in detail["skills"] if label(s.get("name")))
-    servers = sorted(s for s in detail["mcpServers"] if label(s))
-    item.update(skills=skills, servers=servers, description=item["description"] or label(detail.get("description")))
+    if (not isinstance(detail.get("skills"), list) or not isinstance(detail.get("mcpServers"), list)
+            or not all(isinstance(s, dict) for s in detail["skills"])):
+        return
+    return detail
 
 
-def read_plugins(executable, cwd, home, config, *, details=False):
+def plugin_details(call, items):
+    for item in items:
+        try:
+            detail = plugin_detail(call, item)
+            if detail is not None:
+                yield item, detail
+        except TimeoutError:
+            break
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            # A missing manifest need not hide the installed plugin or its switch.
+            continue
+
+
+def disabled_plugins(call, marketplaces):
+    # Runtime lists omit these children. Only use their manifests for display.
+    try:
+        items = plugin_records(marketplaces, {})
+    except (KeyError, ValueError, TypeError, AttributeError):
+        # Ambiguous metadata cannot invalidate the independently verified live tools.
+        return ()
+    return plugin_details(call, (item for item in items if not item["enabled"]))
+
+
+def read_plugins(executable, cwd, home, config, *, details=False, profile=None):
     def query(call):
         response = call("plugin/installed", {"cwds":[str(cwd)]})
-        items = plugin_records(response["marketplaces"], config)
+        items = plugin_records(response["marketplaces"], config, profile)
         if details:
-            for item in items:
-                try:
-                    add_details(call, item)
-                except TimeoutError:
-                    break
-                except (OSError, ValueError, KeyError, TypeError, AttributeError):
-                    # A missing manifest need not hide the installed plugin or its switch.
-                    continue
+            for item, detail in plugin_details(call, items):
+                skills = sorted(s["name"] for s in detail["skills"] if label(s.get("name")))
+                servers = sorted(s for s in detail["mcpServers"] if label(s))
+                item.update(skills=skills, servers=servers,
+                            description=item["description"] or label(detail.get("description")))
         return items, len(response.get("marketplaceLoadErrors", []))
-    return with_server(executable, cwd, query, home=home)
+    return with_server(executable, cwd, query, home=home, profile=profile)
 
 
 if __name__ == "__main__":

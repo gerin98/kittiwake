@@ -521,13 +521,14 @@ dialog:has(.skill-detail) { width: 550px; overflow-wrap: anywhere }
 #overview header .actions { min-width: 0; max-width: 47% }
 #overview .tool-scope { gap: 22px }
 .overview-cards {
-  display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; margin: 17px 0 15px;
+  display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; margin: 17px 0 15px;
 }
 .overview-cards button {
   display: block; text-align: left; padding: 13px 16px 15px; background: var(--card);
   border-radius: 14px; color: var(--text); border-color: var(--line); --fill: var(--purple);
 }
 #overviewSkills { --fill: var(--teal) }
+#overviewPlugins { --fill: var(--blue) }
 #overviewRoles { --fill: var(--orange) }
 .overview-cards button:hover { border-color: var(--purple) }
 .overview-cards button[aria-pressed="true"] {
@@ -598,6 +599,10 @@ dialog:has(.skill-detail) { width: 550px; overflow-wrap: anywhere }
   .inventory .segments button { padding: 0 9px }
   .skill-tools { gap: 12px }
   .inventory-row { gap: 11px }
+  .overview-cards { gap: 8px }
+  .overview-cards button { padding-inline: 10px }
+  .overview-total { gap: 4px; font-size: 11px }
+  .overview-total b { font-size: 22px }
   .item-source small { font-size: 11px }
   .helper { gap: 12px }
   .preview { height: 86px }

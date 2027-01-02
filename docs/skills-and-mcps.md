@@ -2,11 +2,11 @@
 
 # Skills, MCP servers and plugins
 
-Use **Skills** and **MCPs** to [choose tools for a profile or change global defaults](#turn-tools-on-or-off). **Plugins** switches always apply globally. Groups organize your list on this Mac.
+Use **Plugins** to switch an entire integration on or off. Use **Skills** and **MCPs** to control individual tools. All three pages let you [choose tools for a profile or change global defaults](#turn-tools-on-or-off).
 
 ## Compare saved profiles
 
-Open **Context overview** in the sidebar. Choose a **Profile**, then use **Compare with** to select another saved profile or **Global defaults**. Click **MCP servers**, **Skills** or **Specialists** to see the details side by side.
+Open **Context overview** in the sidebar. Choose a **Profile**, then use **Compare with** to select another saved profile or **Global defaults**. Click **MCP servers**, **Skills**, **Plugins** or **Specialists** to see the details side by side.
 
 Choose **Differences only** to narrow the list. For tools, **Off** means the switch is disabled. **Unavailable** means the tool is missing from that profile’s list. If both switches match, clear the filter and check **Setting source** to see whether the selected profile overrides the global setting.
 
@@ -53,23 +53,23 @@ Use the folder icon to reveal a file in Finder or the copy icon to copy its path
 
 ## Manage installed plugins
 
-Open **Plugins** to browse installed plugins by marketplace or see those included with Codex. Choose **Enabled** or **Disabled** to filter by the saved state. Pending switches stay in place until you save.
+Open **Plugins** and choose a **Profile** or **Global defaults**. Browse installed plugins by marketplace or see those included with Codex. Choose **Enabled** or **Disabled** to filter by the saved state.
 
 The storefront icon identifies the marketplace a plugin comes from. On **Skills** and **MCPs**, the plug icon identifies the plugin that provides a tool.
 
 Search by plugin name, marketplace, developer, version, description, skill or MCP server. Click a plugin to see its source and the tools it provides when Codex has a local manifest. Two marketplaces can supply plugins with the same name. Check the marketplace in the review before saving.
 
-Turning off a plugin also makes its skills and MCP servers unavailable. Kittiwake keeps their individual settings, so turning the plugin back on restores your choices. To disable only one tool, use **Skills** or **MCPs** instead.
+Turning off a plugin in a named profile makes its skills and MCP servers unavailable there. When Codex provides a local manifest, the tools stay visible with locked switches labeled **Disabled by plugin**. Turning the plugin back on restores each tool’s saved setting. A skill you turned off individually stays off.
 
-After a plugin save or undo, Kittiwake refreshes the affected lists when you open them. If a pending tool is unavailable, restore its plugin or discard that page’s draft before saving it. **Managed** plugins have no matching editable switch in your global settings or are restricted by Codex.
+After a plugin save or undo, Kittiwake refreshes the affected lists when you open them. If a pending tool is unavailable, restore its plugin or discard that page’s draft before saving it. **Managed** plugins have no matching editable switch in your settings or are restricted by Codex.
 
 Use Codex to install or uninstall plugins, then reload settings in Kittiwake. Kittiwake changes only activation settings.
 
 ## Turn tools on or off
 
-1. Open **Skills** or **MCPs**. **Profile** starts with the profile you selected in the sidebar. Choose a named profile or **Global defaults**. The choice carries over between these two pages.
+1. Open **Skills**, **MCPs** or **Plugins**. **Profile** starts with the profile you selected in the sidebar. Choose a named profile or **Global defaults**. All three pages share this selection.
 2. Flip the switches you want to change. **Inherited** means the switch follows global defaults. Where available, choose **Use global** to remove a profile override.
-3. For a saved profile or global defaults, choose **Review changes** on each page. Check the profile and file before choosing **Save changes**. Global changes go to `config.toml` and profile changes go to `<name>.config.toml`. For a new draft, **Review profile** → **Install profile** saves both lists with the rest of the profile.
+3. For a saved profile or global defaults, choose **Review changes** on each page. Check the profile and file before choosing **Save changes**. Global changes go to `config.toml` and profile changes go to `<name>.config.toml`. For a new draft, **Review profile** → **Install profile** saves all three lists with the rest of the profile.
 4. Start a new Codex session to use your changes. Project settings may override them.
 
 A dot marks pending edits in the sidebar and the **Profile** menu. Switching profiles keeps each list’s edits separate. **Discard** clears pending switches on the current list for the selected profile. [Undo last save](profiles.md#reload-discard-and-undo) reverses the most recent save across all pages and profiles.
@@ -80,15 +80,17 @@ A dot marks pending edits in the sidebar and the **Profile** menu. Switching pro
 2. Open **MCPs** and check that **Profile** shows your travel draft. Find your flight server and choose **Only this server**.
 3. Choose **Review profile** → **Install profile**, then run `codex -p travel`.
 
-**Only this server** turns the selected server on and every other editable server off, including servers hidden by filters. It saves those choices even if they already match global defaults. Servers you add later inherit global defaults, so check the list again after installing one. The shortcut is unavailable while a managed server is enabled.
+**Only this server** turns the selected server on and every other editable server off, including servers hidden by filters. It saves those choices even if they already match global defaults. Servers you add later inherit global defaults, so check the list again after installing one. The shortcut is unavailable while a managed server is enabled or a pending plugin change affects the server list.
 
 ### How switches work
 
 [Skill switches](https://learn.chatgpt.com/docs/build-skills#enable-or-disable-local-codex-skills) leave skills installed. Personal and system skills use a file path. A unique plugin skill uses its qualified name so the setting can survive updates. Duplicate names use individual paths.
 
-[MCP switches](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) change only the selected server’s `enabled` setting. Turning off a plugin server leaves the plugin and its other features in place. A switch reflects the saved setting. Actual connectivity and authentication depend on the session.
+[MCP switches](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) change only the selected server’s `enabled` setting. Turning off a plugin server leaves the plugin and its other features in place. Actual connectivity and authentication depend on the session.
 
 Before removing a directly configured server from Codex, choose **Use global** and save in each profile that overrides it. If you already removed the server and Codex can’t load a profile, restore its global definition or remove the corresponding switch-only table from the profile file. Then choose **Reload settings**.
+
+Plugin switches change the plugin’s `enabled` setting. For example, you can leave a plugin off in **Global defaults** and turn it on in your work profile. Choosing **Use global** for that plugin removes only the plugin override. Your individual skill and server settings stay intact.
 
 ## Refresh the list
 

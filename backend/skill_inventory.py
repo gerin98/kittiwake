@@ -1,6 +1,7 @@
 """Read Codex's skill list. Keep private selectors out of the web view."""
 from collections import Counter
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -8,6 +9,8 @@ import sys
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backend.codex_client import codex_executable, included_plugin, public_items, record_key, with_server
+from backend.mcp_details import installed_plugin, verified_file
+from backend.plugin_inventory import disabled_plugins, label
 
 
 def skill_records(entries):
@@ -71,24 +74,56 @@ def normalize_skills(entries):
     return public_items(skill_records(entries))
 
 
+def disabled_skills(call, cwd, home):
+    catalogs = call("plugin/installed", {"cwds":[str(cwd)]})
+    entries = []
+    for plugin, detail in disabled_plugins(call, catalogs["marketplaces"]):
+        owner = plugin["_pluginId"]
+        match = installed_plugin(home, owner, plugin["version"])
+        source = detail["summary"].get("source")
+        root = label(source.get("path")) if isinstance(source, dict) else ""
+        for skill in detail["skills"]:
+            # plugin/read can point at a marketplace checkout. Match skills/list's
+            # installed path where possible so grouping and comparison stay stable.
+            path = label(skill.get("path"))
+            if match and root and Path(path).is_relative_to(root):
+                relative = Path(path).relative_to(root)
+                cache = match[0].parents[1]
+                if ".." not in relative.parts and verified_file(cache/relative) == cache/relative:
+                    path = str(cache/relative)
+            entries.append(dict(skill, path=path, pluginId=owner, enabled=False))
+    items = skill_records(entries)
+    for item in items:
+        item.update(editable=False, disabledByPlugin=True)
+    return items
+
+
 def read_skills(executable, cwd, timeout=10, home=None, *, profile=None):
     def query(call):
         rows = call("skills/list", {"cwds":[str(cwd)], "forceReload":True})["data"]
         if not rows:
             raise ValueError("No inventory returned by Codex.")
         items = skill_records(skill for row in rows for skill in row["skills"])
+        if home:
+            try:
+                active = {item["_pluginId"] for item in items}
+                items.extend(item for item in disabled_skills(call, cwd, home) if item["_pluginId"] not in active)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                # Optional manifest metadata must not block unrelated skill edits.
+                pass
         return items, sum(len(row.get("errors", [])) for row in rows)
     return with_server(executable, cwd, query, timeout, home, profile=profile)
 
 
-def inventory(executable, cwd, timeout=10):
-    items, issues = read_skills(executable, cwd, timeout)
+def inventory(executable, cwd, timeout=10, home=None):
+    items, issues = read_skills(executable, cwd, timeout, home)
     return {"skills":public_items(items), "issues":issues}
 
 
 if __name__ == "__main__":
     try:
-        result = inventory(codex_executable(), Path.home())
+        home = Path(os.environ.get("CODEX_HOME") or Path.home()/".codex").expanduser().resolve()
+        result = inventory(codex_executable(), Path.home(), home=home)
     except FileNotFoundError:
         result = {"error":"Couldn’t find the Codex CLI. Install Codex and try again."}
     except TimeoutError:
