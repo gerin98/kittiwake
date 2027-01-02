@@ -19,11 +19,12 @@ Save one profile for quick fixes and another for code reviews. Choose the models
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/kittiwake-dark.png">
-  <img src="docs/images/kittiwake.png" alt="The sample Focus profile in Ultra mode, with lead agent settings, subagent defaults and four specialists.">
+  <img src="docs/images/kittiwake.png" alt="The sample Focus profile in Ultra mode, with four specialists and Context overview in the sidebar.">
 </picture>
 
 - [**Profiles**](docs/profiles.md) — Choose models and reasoning effort, preview file changes and undo your last save.
 - [**Specialists**](docs/profiles.md#subagents-and-specialists) — Save reusable roles with their own instructions, models and icons. Enable [automatic delegation](docs/profiles.md#automatic-delegation) to ask Codex to use a specialist when it would help.
+- [**Context overview**](docs/skills-and-mcps.md#compare-saved-profiles) — Compare MCP servers, skills and specialists across saved profiles. Show only the differences or check which settings a profile inherits.
 - [**Skills and MCP servers**](docs/skills-and-mcps.md) — Choose tools for each profile or change global defaults. Try a [travel profile with just your flight server](docs/skills-and-mcps.md#use-only-the-flight-server-in-a-travel-profile).
 - [**Plugins**](docs/skills-and-mcps.md#manage-installed-plugins) — See what each plugin provides and enable or disable it without uninstalling it.
 

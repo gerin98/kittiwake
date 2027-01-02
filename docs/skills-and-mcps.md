@@ -4,6 +4,14 @@
 
 Use **Skills** and **MCPs** to [choose tools for a profile or change global defaults](#turn-tools-on-or-off). **Plugins** switches always apply globally. Groups organize your list on this Mac.
 
+## Compare saved profiles
+
+Open **Context overview** in the sidebar. Choose a **Profile**, then use **Compare with** to select another saved profile or **Global defaults**. Click **MCP servers**, **Skills** or **Specialists** to see the details side by side.
+
+Choose **Differences only** to narrow the list. For tools, **Off** means the switch is disabled. **Unavailable** means the tool is missing from that profile’s list. If both switches match, clear the filter and check **Setting source** to see whether the selected profile overrides the global setting.
+
+The overview is read-only. It shows saved settings and leaves pending edits intact. The counts don’t measure token usage.
+
 ## Move a tool to another group
 
 1. Click the name or ⓘ beside a skill or MCP server.

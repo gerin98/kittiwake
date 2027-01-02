@@ -41,15 +41,17 @@ function setTheme(choice) {
 function showPage(next) {
   if (!state || working || $('modal').open) return
   page = next
-  for (const id of ['editor','settings',...Object.keys(inventories)]) $(id).hidden = id !== page
-  for (const id of Object.keys(inventories)) $(id+'Nav').setAttribute('aria-current', page === id ? 'page' : 'false')
+  const sections = ['overview', ...Object.keys(inventories)]
+  for (const id of ['editor','settings',...sections]) $(id).hidden = id !== page
+  for (const id of sections) $(id+'Nav').setAttribute('aria-current', page === id ? 'page' : 'false')
   $('currentNav').setAttribute('aria-current', page === 'editor' ? 'page' : 'false')
+  if (page === 'overview') overview.open()
   inventories[page]?.open()
 }
 function showSettings() { showPage('settings') }
 window.addEventListener('keydown', event => {
   if (event.key === 'Escape' && page !== 'editor' && !$('modal').open) {
-    if (inventories[page] && event.target === inventories[page].element('Search') && event.target.value) return
+    if (event.target?.type === 'search' && event.target.value) return
     showPage('editor')
   }
 })
@@ -309,6 +311,7 @@ function receive(res) {
     if (previous.id === 'plugins') refreshPluginTools()
     syncUndo()
     if (page === previous.id) previous.open()
+    if (page === 'overview') overview.refresh()
     previous.element('Mark').hidden = !previous.hasChanges
     reportDirty()
     notify('Previous settings restored. Restart Codex to use them.')
@@ -407,7 +410,10 @@ function sidebar(fresh) {
     <div class="caption">Configuration</div>
     <nav aria-label="Profiles">${nav}</nav>
     <button class="create" id="new">${icon('add')}New profile</button>
-    <div class="library-nav">${Object.values(inventories).map(list => list.nav()).join('')}</div>
+    <div class="library-nav">
+      <button id="overviewNav">${icon('chart')}<span>Context overview</span></button>
+      ${Object.values(inventories).map(list => list.nav()).join('')}
+    </div>
     <footer>
       <button id="reload" title="Reread saved profiles, specialists and the cached model list. You’ll be asked before discarding edits.">${icon('refresh')}Reload settings</button>
       <button id="undo" title="Restore the files changed by the most recent save in this app. You’ll be asked to confirm." ${state.undo ? '' : 'disabled'}>${icon('undo')}Undo last save</button>
@@ -951,7 +957,7 @@ function draw(scrollToTop = false) {
   const scroll = scrollToTop ? 0 : $('editor')?.scrollTop || 0
   $('app').innerHTML = `${sidebar(fresh)}
     <main id="editor">${header(fresh)}${leadControls()}${helperControls()}</main>
-    ${settingsPage()}${Object.values(inventories).map(list => list.html()).join('')}`
+    ${settingsPage()}${overview.html()}${Object.values(inventories).map(list => list.html()).join('')}`
   $('editor').scrollTop = scroll
   showPage(page)
   document.querySelectorAll('[data-index]').forEach(b => b.onclick = () => {
@@ -962,7 +968,7 @@ function draw(scrollToTop = false) {
   document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => changeMode(b.dataset.mode))
   document.querySelectorAll('[data-effort]').forEach(b => b.onclick = () => changeEffort(b.dataset.effort))
   document.querySelectorAll('[data-theme]').forEach(b => b.onclick = () => setTheme(b.dataset.theme))
-  for (const id of Object.keys(inventories)) click(id+'Nav', () => showPage(id))
+  for (const id of ['overview', ...Object.keys(inventories)]) click(id+'Nav', () => showPage(id))
   click('back', () => showPage('editor'))
   syncUndo()
   click('clearUndo', () => popup('Delete the undo copy?',

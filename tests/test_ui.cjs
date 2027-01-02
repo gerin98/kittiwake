@@ -22,7 +22,7 @@ const call = message => {
   assert(!response.includes('private-example-value'), 'Private configuration reached the editor')
   return JSON.parse(response)
 }
-const ui = ['icons.js','profile.js','skills.js','app.js'].map(file=>readFileSync(join(root,'web',file),'utf8')).join('\n')
+const ui = ['icons.js','profile.js','skills.js','overview.js','app.js'].map(file=>readFileSync(join(root,'web',file),'utf8')).join('\n')
 const messages = [], els = {}, attr = {}
 const props = () => ({
   setAttribute(k, v) { this[k]=v },
@@ -60,7 +60,7 @@ const window = {
   webkit:{messageHandlers:{profiles:{postMessage:m => messages.push(structuredClone(m))}}}
 }
 const api = Function('document','window','setTimeout','clearTimeout',ui+
-  '\nreturn {receive, receiveSkills, receiveMcps, receivePlugins, showSettings, get:()=>p, theme:()=>theme, roleBadge, loadBadges, loadProfileOptions, profileSymbol, glyphs, paths, badgeColors}')(document,window,()=>{},()=>{})
+  '\nreturn {receive, receiveSkills, receiveMcps, receivePlugins, receiveOverview, showSettings, get:()=>p, theme:()=>theme, roleBadge, loadBadges, loadProfileOptions, profileSymbol, glyphs, paths, badgeColors}')(document,window,()=>{},()=>{})
 const group = (key,value) => attr[key].find(e => e.dataset[key]===value).onclick()
 const current = () => document.documentElement.dataset.appearance
 function assertHeader(dirty, named) {
@@ -87,6 +87,27 @@ els.closeGuide.onclick()
 assert.equal(els.modal.open,false)
 api.receive(data)
 assert.equal(current(),'dark')
+// A first install may have only global defaults. A late response from its
+// previous visit must not replace the current results after re-opening.
+{
+  api.receive({...data, profiles:[data.profiles[0]]})
+  const start = messages.length
+  els.overviewNav.onclick()
+  assert.equal(els.overviewComparison.hidden,true)
+  assert.equal(els.overviewFilter.hidden,true)
+  const initial = messages.slice(start)
+  assert.equal(initial.length,2)
+  els.overviewBack.onclick()
+  els.overviewNav.onclick()
+  const current = messages.slice(start+2)
+  for (const {id,kind} of current) api.receiveOverview(id,{[kind]:[]})
+  for (const {id} of initial) api.receiveOverview(id,{error:'Old failure'})
+  assert.equal(els.overviewWarning.hidden,true)
+  assert.match(els.overviewRows.text,/No items/)
+  assert.equal(els.overviewRefresh.disabled,false)
+  els.overviewBack.onclick()
+  api.receive(data)
+}
 assert.match(els.app.text,/class="brand".*src="kittiwake\.svg".*>Kittiwake</)
 assert.match(els.app.text,/No pending changes/)
 assert.match(els.app.text,/>Review changes<\/button>/)
@@ -1663,4 +1684,101 @@ removeAndUndo('global_release',undefined,'agents/global_release.toml',/from Glob
   assert.equal(els.save.hidden,false)
   assert(!messages.some(m=>m.action==='copy' && m.text.includes('private-example-value')))
 }
-console.log('Passed skill, MCP and plugin inventories, confirmed grouping, filtering, copy and Finder requests, specialist creation, removal, icon and color choices, agent guides, appearance, draft retention, review, save and undo in an isolated Codex home.')
+// Compare only saved settings, without disturbing the open global draft or a
+// pending switch in a different profile's MCP inventory.
+{
+  const draft = structuredClone(api.get())
+  const named = [
+    {...servers[1], enabled:true, overridden:true, globalEnabled:false},
+    {...servers[0], overridden:true, globalEnabled:true},
+    {...servers[2], overridden:false, globalEnabled:false},
+    {...servers[0], name:'local_only', key:'only', enabled:false, globalEnabled:null}
+  ]
+  els.mcpsNav.onclick()
+  api.receiveMcps({mcps:servers})
+  els.mcpScope.onchange({target:{value:'everyday'}})
+  api.receiveMcps({mcps:named})
+  els.mcpSwitch1.onclick()
+  const start = messages.length
+  const reads = () => messages.slice(start).filter(m=>m.action==='overview')
+  function reply(scope, kind, result) {
+    const request = reads().findLast(m=>m.scope===scope && m.kind===kind)
+    assert.equal(typeof request?.id,'number', 'Expected '+kind+' request for '+(scope || 'global defaults'))
+    api.receiveOverview(request.id,result)
+  }
+  const differences = checked => els.overviewDifferences.onchange({target:{checked}})
+  const searchOverview = value => els.overviewSearch.oninput({target:{value}})
+  const rows = () => els.overviewRows.text
+  const count = card => card.text.replace(/<[^>]+>/g,' ')
+  els.overviewNav.onclick()
+  assert.equal(els.overview.hidden,false)
+  assert.equal(els.overviewScope.value,'everyday')
+  assert.equal(els.overviewCompare.value,'')
+  assert.equal(new Set(reads().map(m=>m.id)).size,4)
+  reply('','skills',{skills:listed})
+  reply('everyday','mcps',{mcps:named})
+  reply('','mcps',{mcps:servers})
+  reply('everyday','skills',{skills:[{...listed[1],key:'profile-plugin',overridden:false,globalEnabled:true}]})
+  assert.match(count(els.overviewMcps),/\b2\s+of\s+4\b/)
+  assert.match(count(els.overviewSkills),/\b1\s+of\s+1\b/)
+  assert.match(rows(),/&lt;managed&gt;/)
+  for (const label of ['Inherited','Override','Profile only','Unavailable']) assert(rows().includes(label))
+  assert.doesNotMatch(rows(),/entry.mjs|<script>|127\.0\.0\.1/)
+  differences(true)
+  assert.match(rows(),/calendar/i)
+  assert.match(rows(),/local_only/)
+  assert.doesNotMatch(rows(),/local_demo|managed/) // An explicit pin can equal the global value.
+  searchOverview('CALEN')
+  assert.match(rows(),/calendar/i)
+  assert.doesNotMatch(rows(),/local_only/)
+  searchOverview('')
+  differences(false)
+  els.overviewSkills.onclick()
+  assert.match(rows(),/Unavailable/)
+  assert.match(rows(),/Profile only/)
+  assert.doesNotMatch(rows(),/Inherited/)
+  assert.doesNotMatch(rows(),/SKILL\.md/)
+  els.overviewRoles.onclick()
+  assert.match(rows(),/Shared/)
+  differences(true)
+  assert.match(rows(),/Release auditor/i)
+  assert.doesNotMatch(rows(),/Code explorer/i)
+  differences(false)
+  assert.equal(reads().length,4)
+
+  els.overviewMcps.onclick()
+  els.overviewCompare.onchange({target:{value:'mobile'}})
+  els.overviewCompare.onchange({target:{value:''}})
+  const previous = rows()
+  reply('mobile','skills',{skills:[]})
+  reply('mobile','mcps',{error:'Late failure'})
+  assert.equal(rows(),previous)
+  assert.doesNotMatch(els.overviewWarning.textContent || '',/Late failure/)
+  els.overviewScope.onchange({target:{value:'mobile'}})
+  els.overviewRoles.onclick()
+  differences(true)
+  assert.match(rows(),/Code explorer/i)
+  assert.doesNotMatch(rows(),/Global release/i)
+  els.overviewMcps.onclick()
+  els.overviewRefresh.onclick()
+  reply('','mcps',{mcps:servers})
+  reply('mobile','mcps',{error:'CLI unavailable'})
+  assert.match(els.overviewWarning.textContent,/CLI unavailable/)
+  assert.doesNotMatch(rows(),/local_only/)
+  reply('','skills',{skills:listed})
+  reply('mobile','skills',{skills:[],issues:1})
+  els.overviewSkills.onclick()
+  assert.match(els.overviewWarning.textContent,/incomplete/)
+  assert.doesNotMatch(els.overviewSummary.textContent,/differ|match/)
+  assert.doesNotMatch(rows(),/Unavailable|Review &lt;A&gt;/)
+  els.overviewBack.onclick()
+  assert(!messages.slice(start).some(m=>['save','preview','undo'].includes(m.action)))
+  assert.deepEqual(api.get(),draft)
+  assert.equal(els.editor.hidden,false)
+  els.mcpsNav.onclick()
+  assert.equal(els.mcpScope.value,'everyday')
+  els.mcpReview.onclick()
+  assert.match(els.modal.text,/Disable local_demo/)
+  els.cancel.onclick()
+}
+console.log('Passed context comparison, skill, MCP and plugin inventories, confirmed grouping, filtering, copy and Finder requests, specialist creation, removal, icon and color choices, agent guides, appearance, draft retention, review, save and undo in an isolated Codex home.')

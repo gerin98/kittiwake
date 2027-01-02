@@ -515,6 +515,72 @@ dialog:has(.skill-detail) { width: 550px; overflow-wrap: anywhere }
 .mcp-locations .plain svg { width: 16px; height: 16px }
 #mcpStatus, #skillStatus { float: left; margin-top: 28px; color: var(--purple); font-weight: 550; max-width: 75% }
 #mcpStatus:empty, #skillStatus:empty { display: none }
+/* Context overview. Keep the comparison controls in place while scrolling long lists. */
+#overview { display: flex; flex-direction: column; max-width: 1100px }
+#overview header { margin-bottom: 4px }
+#overview header .actions { min-width: 0; max-width: 47% }
+#overview .tool-scope { gap: 22px }
+.overview-cards {
+  display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; margin: 17px 0 15px;
+}
+.overview-cards button {
+  display: block; text-align: left; padding: 13px 16px 15px; background: var(--card);
+  border-radius: 14px; color: var(--text); border-color: var(--line); --fill: var(--purple);
+}
+#overviewSkills { --fill: var(--teal) }
+#overviewRoles { --fill: var(--orange) }
+.overview-cards button:hover { border-color: var(--purple) }
+.overview-cards button[aria-pressed="true"] {
+  border-color: var(--purple); box-shadow: inset 0 0 0 .7px var(--purple);
+  background: color-mix(in srgb, var(--card) 65%, var(--tint)); color: var(--purple);
+}
+.overview-cards svg { color: var(--purple) }
+.overview-total {
+  display: flex; align-items: baseline; gap: 6px; margin: 5px 0 8px; height: 31px; line-height: 31px;
+  color: var(--muted); font-size: 12px; font-weight: 450; font-variant-numeric: tabular-nums;
+}
+.overview-total b { color: var(--ink); font-size: 26px; letter-spacing: -.8px; font-weight: 650 }
+.overview-track { display: flex; gap: 2px; height: 4px; background: var(--line); border-radius: 4px }
+.overview-track:not(:empty) { background: transparent }
+.overview-track i { flex: 1; background: var(--line); border-radius: 4px }
+.overview-track .filled { background: var(--fill) }
+#overview section {
+  display: flex; flex-direction: column; padding: 0; overflow: hidden; margin: 0;
+  min-height: 200px; box-shadow: 0 2px 4px var(--shadow);
+}
+.overview-tools { padding: 13px 18px 5px }
+.overview-tools .actions { gap: 14px }
+#overviewFilter { display: flex; align-items: center; gap: 6px; cursor: pointer }
+#overviewFilter input { width: 14px; height: 14px; margin: 0; cursor: pointer }
+#overviewSearch { width: 158px; height: 32px; -webkit-appearance: none }
+#overviewSummary { margin: 5px 18px 13px; overflow-wrap: anywhere }
+#overviewWarning { margin: 0 18px 10px; overflow-wrap: anywhere }
+#overviewTable { overflow: auto; min-height: 85px }
+#overview table { width: 100%; table-layout: fixed; border-spacing: 0; font-size: 13px }
+#overview th, #overview td {
+  padding: 4px 11px; text-align: left; height: 40px; border-top: 1px solid var(--thin); overflow-wrap: anywhere;
+}
+#overview th {
+  position: sticky; top: 0; height: 32px; color: var(--muted);
+  font-weight: 560; font-size: 12px; background: var(--canvas);
+}
+#overview :is(th,td):first-child { padding-left: 18px; width: 35% }
+#overview :is(th,td):last-child { width: 22% }
+#overview th:nth-child(2) { background: color-mix(in srgb, var(--tint) 60%, var(--card)); color: var(--purple) }
+#overview td:nth-child(2) { background: color-mix(in srgb, var(--tint) 28%, transparent) }
+#overview td.skill-empty { text-align: center; color: var(--muted); height: 115px; font-size: 13px }
+#overview tbody tr:hover { background: color-mix(in srgb, var(--tray) 45%, var(--card)) }
+#overview td small { font-size: 11.5px; font-weight: 400 }
+.overview-name { font-weight: 530; gap: 10px; -webkit-user-select: text }
+.overview-name .role-badge { width: 25px; height: 25px; border-radius: 7px }
+.overview-name svg, .overview-source svg, #overviewNote svg { width: 15px; height: 15px }
+.overview-source, .switch-state { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted) }
+.switch-state::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--border) }
+.switch-state.on { color: var(--success); font-weight: 560 }
+.switch-state.on::before { background: currentColor }
+.overview-source.local { color: var(--purple); font-weight: 550 }
+#overviewNote { display: flex; gap: 8px; margin: 13px 2px 0; font-size: 12px }
+#overviewNote svg { margin-top: 2px }
 @media(max-height: 665px) {
   dialog:has(.skill-detail) { padding: 16px 21px; max-height: 95vh }
   .group-choice { margin-top: 10px; padding-top: 9px }
