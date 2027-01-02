@@ -18,10 +18,13 @@ function catalogPill(category, label) {
 }
 
 function catalogLabel(kind, item) {
-  if (item.category === 'personal' && inventories[kind].groupFor(item) === 'custom') {
-    return catalogPill('custom', item.profile ? 'Custom · '+title(item.profile) : 'Custom')
+  const inventory = inventories[kind]
+  const group = inventory.groupFor(item)
+  if (group !== inventory.defaultGroup(item)) {
+    const name = inventory.groups[group].name
+    return {tone:group, text:item.profile ? name+' · '+title(item.profile) : name, moved:true}
   }
-  return catalogPill(item.category, catalogSource(kind,item))
+  return {tone:item.category, text:catalogSource(kind,item), moved:false}
 }
 
 function catalogLocations(kind, item) {
@@ -184,10 +187,11 @@ const catalog = {
     const empty = list.id ? 'Loading…' : list.error ? 'List unavailable' : 'No matching tools.'
     area.innerHTML = visible.map(i => {
       const item = items[i]
+      const label = catalogLabel(kind,item)
       return `<button class="plain" id="catalogItem${i}" aria-pressed="${i === active}"
-          title="${esc(identity(kind,item)+' · '+catalogSource(kind,item))}">
+          title="${esc(identity(kind,item)+' · '+label.text)}">
         ${overviewBadge(kind,item,'slate')}<span>${esc(item.title || item.name)}
-          ${catalogLabel(kind,item)}</span>
+          ${catalogPill(label.tone,label.text)}</span>
       </button>`
     }).join('') || `<p class="skill-empty">${empty}</p>`
     for (const [position,i] of visible.entries()) {
@@ -229,10 +233,13 @@ const catalog = {
     }
     if (kind !== 'plugins') {
       const group = inventory.groupFor(item)
-      const sameGroup = !this.editing && kind === 'skills' && !item.plugin && item.category === group
+      const label = catalogLabel(kind,item)
+      const sameGroup = !this.editing && kind === 'skills' && !item.plugin && !label.moved
+      if (label.moved) add('Group', label.text, label.tone)
       if (plugin) fields.push(`<dt>Provided by</dt><dd><button class="plain" id="catalogParent">${icon('plugin')}${esc(plugin.title || plugin.name)} ›</button></dd>`)
-      else add(sameGroup ? 'Source & group' : 'Source', catalogSource(kind,item), item.category)
-      if (!this.editing && !sameGroup) add('Group', inventory.groups[group]?.name, group)
+      else if (label.moved) add('Original source', item.profile ? mcpSources[item.category] : catalogSource(kind,item))
+      else add(sameGroup ? 'Source & group' : 'Source', label.text, label.tone)
+      if (!this.editing && !label.moved && !sameGroup) add('Group', inventory.groups[group]?.name, group)
       if (item.gitAuthor) {
         fields.push(`<dt>Git author</dt><dd>${esc(item.gitAuthor)}<small>Added this file at its current path.</small></dd>`)
       } else if (kind === 'skills' && item.skillAuthor) {
