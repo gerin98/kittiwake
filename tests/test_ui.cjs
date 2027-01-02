@@ -621,6 +621,7 @@ function editCatalogGroup(info) {
   assert.equal(els.catalogEdit['aria-pressed'],'true')
   assert.equal(els.catalogEdit.textContent,'Done')
   assert.match(els.catalogDetails.text,/group-choice/)
+  assert.doesNotMatch(els.catalogDetails.text,/<button[^>]*class="tone-/)
   assert.doesNotMatch(els.catalogDetails.text,/role="switch"|Use global|Save tools|Discard|Only this server/)
 }
 function returnFromGroup() {
@@ -770,6 +771,7 @@ assert.deepEqual(api.get(),draft)
     assert.equal(els.editor.hidden,true)
     assert.equal(els.currentNav['aria-current'],'false')
     assert.equal(els.draftMark.hidden,false)
+    assert.doesNotMatch(els.catalogList.text+els.catalogDetails.text,/role-badge tone-(?!slate\b)/)
     assert.doesNotMatch(els.catalogList.text+els.catalogDetails.text,
       /role="switch"|Use global|Save tools|Review tools|Discard|Only this server|id="(?:skill|mcp)Group|<script>|<notes>/)
   }

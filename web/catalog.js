@@ -179,7 +179,7 @@ const catalog = {
       const item = items[i]
       return `<button class="plain" id="catalogItem${i}" aria-pressed="${i === active}"
           title="${esc(identity(kind,item)+' · '+catalogSource(kind,item))}">
-        ${overviewBadge(kind,item,catalogTones[item.category])}<span>${esc(item.title || item.name)}
+        ${overviewBadge(kind,item,'slate')}<span>${esc(item.title || item.name)}
           ${catalogPill(item.category, catalogSource(kind,item))}</span>
       </button>`
     }).join('') || `<p class="skill-empty">${empty}</p>`
@@ -251,7 +251,7 @@ const catalog = {
     const locations = catalogLocations(kind,item)
     const locId = i => kind === 'skills' ? 'Skill'+i : 'McpDetail'+i
     const description = item.description || item.short
-    $('catalogDetails').innerHTML = `<div class="guide-heading">${overviewBadge(kind,item,catalogTones[item.category])}
+    $('catalogDetails').innerHTML = `<div class="guide-heading">${overviewBadge(kind,item,'slate')}
         <div><h2>${esc(item.title || item.name)}</h2><code>${esc(identity(kind,item))}</code></div>
       </div>
       ${this.editing ? this.groupChoice(inventory, item) : ''}
@@ -303,7 +303,7 @@ const catalog = {
       <div class="segments" role="group" aria-label="${label} group">
         ${Object.entries(inventory.groups).map(([key, group]) =>
           `<button id="${inventory.prefix}Group${key}" aria-pressed="${key === inventory.groupFor(item)}"
-            class="tone-${catalogTones[key]}" aria-haspopup="dialog" title="${group.hint || group.name}"
+            aria-haspopup="dialog" title="${group.hint || group.name}"
             ${enabled ? '' : 'disabled'}>${icon(group.icon)}${group.name}</button>`).join('')}
       </div>
       <small id="${inventory.prefix}Status" role="status"></small>
