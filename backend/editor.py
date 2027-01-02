@@ -438,7 +438,7 @@ def state(files, catalog):
                          defaultModel=agents.get(DEFAULT,""),defaultEffort=agents.get(EFFORT,""),roles=roles))
     profiles[0]["autoDelegate"] = delegation.enabled(files)
     if profiles[0]["autoDelegate"]:
-        profiles[0]["delegationStale"] = delegation.section(files) not in files[delegation.PATH]
+        profiles[0]["delegationStale"] = delegation.section() not in files[delegation.PATH].replace(b"\r\n", b"\n")
     return dict(profiles=profiles,models=models,revision=revision(files,catalog),fetched=catalog.get("fetched_at",""),
                 reservedRoles=sorted(RESERVED_ROLES))
 
@@ -554,8 +554,9 @@ def plan(files, current, draft, overwrite, catalog):
         changes[source] = None
     if not keep_settings and catalog_source == "managed" and not pin:
         changes[ref] = None
-    if not name and (active or toggle):
-        changes[delegation.PATH] = delegation.update(files | changes, active)
+    # Replace an older generated list only when the user reviews that change.
+    if toggle or refreshing:
+        changes[delegation.PATH] = delegation.update(files, active)
     return {k:v for k,v in changes.items() if files.get(k)!=v}
 
 
@@ -683,7 +684,7 @@ def process_request(home, message):
         if action=="preview":
             preview = {"files":list(changes), "removed":[k for k,v in changes.items() if v is None]}
             if delegation.PATH in changes and delegation.START in (changes[delegation.PATH] or b""):
-                preview["delegation"] = delegation.section(files | changes).decode()
+                preview["delegation"] = delegation.section().decode()
             return preview
         if not changes:
             return current

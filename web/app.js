@@ -210,9 +210,13 @@ function confirmReview(res) {
     <summary>${badgeHTML(roleBadge(role))}${esc(role.name)} · ${global ? 'All profiles' : esc(title(review.name))+' only'}</summary>
     <p>${esc(role.description)}</p>${extraSettings(role)}<pre>${esc(role.instructions)}</pre></details>`).join('')
   if (res.files.includes('AGENTS.md')) {
-    notes.push(res.delegation
-      ? 'Kittiwake will update automatic delegation for all profiles. Subagents use additional tokens.'
-      : 'Kittiwake will remove its delegation section. Other instructions still apply.')
+    if (review.refreshDelegation) {
+      notes.push('Kittiwake will replace only its marked section. Codex already lists the specialists available in each session.')
+    } else {
+      notes.push(res.delegation
+        ? 'Kittiwake will add a short delegation instruction for all profiles. Subagents use additional tokens.'
+        : 'Kittiwake will remove its delegation section. Other instructions still apply.')
+    }
   } else if (additions.length || removals.length) {
     notes.push('Your AGENTS.md rules stay unchanged.')
   }
@@ -808,9 +812,9 @@ function helperControls() {
       <button id="newSpecialist" class="plain" aria-haspopup="dialog" aria-controls="modal">${icon('add')}New specialist</button></div>
     <p class="section-description">Specialists are reusable roles with instructions and optional model and effort settings.</p>
     ${p.name ? '' : `<label class="delegation"><input id="autoDelegate" type="checkbox" ${p.autoDelegate ? 'checked' : ''}
-      aria-describedby="delegationHint">Automatically delegate to specialists</label>
-      <p class="hint" id="delegationHint">Keep shared roles in AGENTS.md up to date for all profiles. Private roles stay in their profile. Subagents use additional tokens.</p>
-      ${p.delegationStale ? `<p class="hint" id="delegationNotice" ${p.autoDelegate ? '' : 'hidden'}>Shared roles have changed. <button class="plain" id="refreshDelegation">Review AGENTS.md update</button></p>` : ''}`}
+      aria-describedby="delegationHint">Ask Codex to use specialists when helpful</label>
+      <p class="hint" id="delegationHint">Adds a short instruction to AGENTS.md for all profiles. Subagents use additional tokens.</p>
+      ${p.delegationStale ? `<p class="hint" id="delegationNotice" ${p.autoDelegate ? '' : 'hidden'}>A shorter delegation instruction is available. <button class="plain" id="refreshDelegation">Review AGENTS.md update</button></p>` : ''}`}
     ${list ? '<div class="grid head"><span>Role</span><span>Model</span><span>Reasoning effort</span></div>'+list :
       '<p class="hint">No specialists yet. Choose New specialist to add one.</p>'}
   </section>`
