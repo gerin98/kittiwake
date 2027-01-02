@@ -19,7 +19,7 @@ Save one profile for quick fixes and another for code reviews. Choose a profile 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/kittiwake-dark.png">
-  <img src="docs/images/kittiwake.png" alt="The sample Focus profile in Ultra mode, with four specialists and Context overview in the sidebar.">
+  <img src="docs/images/kittiwake.png" alt="The Focus profile’s Agents tab in Ultra mode, with tabs for Skills, MCPs and Plugins and the Tool catalog in the sidebar.">
 </picture>
 
 - [**Profiles**](docs/profiles.md) — Choose models and reasoning effort, preview file changes and undo your last save.
