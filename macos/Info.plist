@@ -11,9 +11,9 @@
 	<key>CFBundleName</key>
 	<string>Kittiwake</string>
 	<key>CFBundleVersion</key>
-	<string>21</string>
+	<string>29</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.9.5</string>
+	<string>1.9.13</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>LSMinimumSystemVersion</key>
