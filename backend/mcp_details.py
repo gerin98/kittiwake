@@ -112,7 +112,7 @@ def local_entry(transport):
     return None
 
 
-def plugin_definition(home, plugin_id, version, server):
+def installed_plugin(home, plugin_id, version):
     """Find an unambiguous, installed copy. Cache folders can be versions or content hashes."""
     plugin, _, marketplace = plugin_id.partition("@")
     if not all(re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*", k) for k in (plugin, marketplace)):
@@ -135,23 +135,31 @@ def plugin_definition(home, plugin_id, version, server):
                 continue
             if version and info.get("version") != version:
                 continue
-            # Prefer the file that actually defines this server to an upstream marketplace copy.
-            declared = info.get("mcpServers", "./.mcp.json")
-            target = manifest
-            if isinstance(declared, str) and declared.endswith(".json"):
-                file = folder/declared
-                if (not Path(declared).is_absolute() and ".." not in Path(declared).parts and file.resolve() == file
-                        and file.is_file() and file.stat().st_size <= 1024*1024):
-                    contents = json.loads(file.read_bytes())
-                    definitions = contents.get("mcpServers", contents) if isinstance(contents, dict) else None
-                    if isinstance(definitions, dict) and server in definitions:
-                        target = file
-            candidates.append(target)
+            candidates.append((manifest, info))
         except (OSError, ValueError, TypeError, RuntimeError):
             continue
-    if len(candidates) != 1:
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def plugin_definition(home, plugin_id, version, server):
+    match = installed_plugin(home, plugin_id, version)
+    if not match:
         return None
-    target = candidates[0]
+    manifest, info = match
+    # Prefer the file that actually defines this server to an upstream marketplace copy.
+    declared = info.get("mcpServers", "./.mcp.json")
+    target = manifest
+    if isinstance(declared, str) and declared.endswith(".json"):
+        file = manifest.parents[1]/declared
+        try:
+            if (not Path(declared).is_absolute() and ".." not in Path(declared).parts and file.resolve() == file
+                    and file.is_file() and file.stat().st_size <= 1024*1024):
+                contents = json.loads(file.read_bytes())
+                definitions = contents.get("mcpServers", contents) if isinstance(contents, dict) else None
+                if isinstance(definitions, dict) and server in definitions:
+                    target = file
+        except (OSError, ValueError, TypeError, RuntimeError):
+            return None
     return {"label":"Plugin manifest" if target.name == "plugin.json" else "Plugin definition",
             "path":str(target)}
 

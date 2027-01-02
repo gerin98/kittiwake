@@ -229,8 +229,11 @@ class ProfileSwitchTests(unittest.TestCase):
             return_value=([record("s", "notion:review", CACHED, PLUGIN)], 0)))
         self.servers = self.enterContext(patch("backend.library_config.read_servers",
             return_value=([record("a", "test"), record("b", "notion", plugin=PLUGIN, enabled=False)], 0)))
+        self.plugins = self.enterContext(patch("backend.library_config.read_plugins",
+            return_value=([record("p", "notion", plugin=PLUGIN)], 0)))
 
-    def test_new_profile_installs_both_lists_and_pins_inherited_values_in_one_save(self):
+    def test_new_profile_installs_all_lists_and_pins_inherited_values_in_one_save(self):
+        self.draft["tools"]["plugins"] = [change("p", False)]
         plan = dict(profile=self.draft, revision=self.state["revision"], overwrite=False)
         profile = self.home/"travel.config.toml"
         preview = request(self.home, dict(plan, action="preview"))
@@ -241,7 +244,7 @@ class ProfileSwitchTests(unittest.TestCase):
         self.assertEqual(saved["model"], "demo")
         self.assertEqual(saved["skills"], {"config":[{"name":"notion:review","enabled":False}]})
         self.assertEqual(saved["mcp_servers"], {"test":{"enabled":True}})
-        self.assertEqual(saved["plugins"], {PLUGIN:{"mcp_servers":{"notion":{"enabled":False}}}})
+        self.assertEqual(saved["plugins"], {PLUGIN:{"enabled":False, "mcp_servers":{"notion":{"enabled":False}}}})
         self.assertEqual((self.home/"config.toml").read_bytes(), SERVERS)
         self.assertEqual((self.home/"work.config.toml").read_text(), '# retain\nmodel = "demo"\n')
         restored = request(self.home, dict(action="undo", revision=result["revision"]))
@@ -254,7 +257,8 @@ class ProfileSwitchTests(unittest.TestCase):
             with self.subTest(scope=scope), self.assertRaises(ValueError):
                 request(self.home, dict(args, scope=scope))
         with self.assertRaises(ValueError):
-            request(self.home, dict(args, scope="work", library="plugins"))
+            request(self.home, dict(args, scope="../work", library="plugins"))
+        self.plugins.assert_not_called()
         self.skills.assert_not_called()
         self.servers.return_value = ([], 1)
         with self.assertRaises(ValueError):

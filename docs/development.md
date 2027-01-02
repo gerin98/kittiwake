@@ -14,7 +14,7 @@
 
 ## Trace a profile save
 
-1. In [`web/app.js`](../web/app.js), `preview()` sends the draft to the native app. Once the user reviews the file list, `confirmReview()` sends the save request on confirmation.
+1. In [`web/app.js`](../web/app.js), `previewProfile()` sends the draft to the native app. For a new profile, it includes pending skill, MCP server and plugin switches. Once the user reviews the file list, `confirmReview()` sends the save request on confirmation.
 2. In [`macos/Main.swift`](../macos/Main.swift), `userContentController` receives each WebKit message. For profile requests, `backend()` runs Python and returns the JSON response to the editor.
 3. In [`backend/editor.py`](../backend/editor.py), `request()` calls `plan()` for both actions. Preview returns the affected paths. Save checks for external edits, writes the files and records what Undo needs.
 

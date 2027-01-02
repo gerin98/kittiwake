@@ -3,12 +3,14 @@
 const overviewCategories = {
   mcps: {name:'MCP servers', column:'Server', glyph:'server'},
   skills: {name:'Skills', column:'Skill', glyph:'library'},
+  plugins: {name:'Plugins', column:'Plugin', glyph:'plugin'},
   roles: {name:'Specialists', column:'Specialist', glyph:'agents'}
 }
+const overviewLibraries = Object.keys(inventories)
 
 function overviewName(kind, item) {
   if (kind === 'roles') return roleName(item.name)
-  if (kind === 'skills') return item.title || item.name
+  if (kind === 'skills' || kind === 'plugins') return item.title || item.name
   if (item.name === 'cua_repl') return 'Computer use'
   if (item.name === 'node_repl') return 'Node REPL'
   if (item.name === 'codex_app') return 'Codex app'
@@ -24,6 +26,7 @@ const serverBadges = new Map([
 
 function overviewBadge(kind, item) {
   if (kind === 'roles') return badgeHTML(roleBadge(item))
+  if (kind === 'plugins') return badgeHTML({icon:'plugin', color:'blue'})
   if (kind === 'skills') return badgeHTML({icon:sources[item.category]?.icon || 'library', color:'teal'})
   const [icon, color] = serverBadges.get(item.name) || ['server','indigo']
   return badgeHTML({icon, color})
@@ -33,6 +36,7 @@ function overviewValue(kind, item) {
   if (!item) return '<small>Unavailable</small>'
   if (kind === 'roles') return esc(item.model ? model(item.model) : 'Default')+
     '<small>'+esc(item.effort ? effort(item.effort) : 'Default')+'</small>'
+  if (item.disabledByPlugin) return '<span class="switch-state">Disabled by plugin</span>'
   return item.enabled ? '<span class="switch-state on">On</span>' : '<span class="switch-state">Off</span>'
 }
 
@@ -60,7 +64,7 @@ function overviewPairs(kind, items, other) {
     const a = left.get(id), b = right.get(id)
     const different = !!other && (!a || !b || (kind === 'roles'
       ? a.source !== b.source || a.model !== b.model || a.effort !== b.effort
-      : a.enabled !== b.enabled))
+      : a.enabled !== b.enabled || !!a.disabledByPlugin !== !!b.disabledByPlugin))
     return {a, b, different, name:overviewName(kind, a || b)}
   }).sort((x,y) => y.different - x.different || x.name.localeCompare(y.name))
 }
@@ -80,7 +84,7 @@ const overview = {
       <header class="row">
         <div><h1>Context overview</h1><p id="overviewHint"></p></div>
         <div class="actions">
-          <button id="overviewRefresh" title="Read the latest MCP and skill lists from Codex">${icon('refresh')}Refresh</button>
+          <button id="overviewRefresh" title="Read the latest tool and plugin lists from Codex">${icon('refresh')}Refresh</button>
           <button class="library-back" id="overviewBack">${icon('back')}<span>Back to ${esc(title(p.name))}</span></button>
         </div>
       </header>
@@ -153,6 +157,7 @@ const overview = {
     const notes = {
       mcps:'These switches show which servers are enabled. Project settings can change which tools a session sees.',
       skills:'Enabled skills are available to Codex. Full instructions load when a skill is used.',
+      plugins:'Disabling a plugin makes its skills and MCP servers unavailable. Their individual settings stay saved.',
       roles:`Kittiwake’s delegation rule is ${guidance} for all profiles. Your own instructions still apply. Default means the specialist has no explicit override.`
     }
     $('overviewNote').innerHTML = icon('info')+'<span>'+notes[kind]+'</span>'
@@ -182,9 +187,12 @@ const overview = {
   read() {
     for (const scope of this.scopes) {
       if (!this.cache.has(scope)) this.cache.set(scope, {roles:{items:installed(scope).roles}})
-      const profile = this.cache.get(scope)
-      for (const kind of ['mcps','skills']) {
-        if (profile[kind] || this.pending.size >= 4) continue
+    }
+    for (const kind of overviewLibraries) {
+      for (const scope of this.scopes) {
+        if (this.pending.size >= 4) return
+        const profile = this.cache.get(scope)
+        if (profile[kind]) continue
         const id = ++this.nextId
         profile[kind] = {}
         this.pending.set(id, {profile,kind,scope})
@@ -209,7 +217,7 @@ const overview = {
 
   render() {
     const current = this.cache.get(this.scope)
-    const loading = this.scopes.some(name => ['mcps','skills'].some(kind => {
+    const loading = this.scopes.some(name => overviewLibraries.some(kind => {
       const result = this.cache.get(name)[kind]
       return !result?.items && !result?.error
     }))
@@ -270,13 +278,14 @@ const overview = {
     summary.textContent = difference+origin
     const visible = pairs.filter(({a,b,different,name}) => {
       const item = a || b
-      return (!this.differences || different) && [name,item.name,item.plugin].join(' ').toLowerCase().includes(this.query)
+      return (!this.differences || different) && [name,item.name,item.plugin,item.marketplace].join(' ').toLowerCase().includes(this.query)
     })
     rows.innerHTML = visible.map(({a,b,name,source}) => {
       const item = a || b
       const local = source === 'Override' || source === 'Profile only'
       const glyph = local ? 'sliders' : scope ? 'link' : 'globe'
-      const extra = item.plugin && kind === 'skills' ? `<small>${esc(item.plugin)}</small>` : ''
+      const subtitle = kind === 'plugins' ? item.name+'@'+item.marketplace : item.plugin
+      const extra = subtitle ? `<small>${esc(subtitle)}</small>` : ''
       return `<tr>
         <td><div class="actions overview-name" title="${esc(item.name)}">${overviewBadge(kind,item)}<span>${esc(name)}${extra}</span></div></td>
         <td>${overviewValue(kind,a)}</td>${comparing ? '<td>'+overviewValue(kind,b)+'</td>' : ''}

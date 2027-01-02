@@ -43,7 +43,8 @@ class MCPTests(unittest.TestCase):
         items = public_items(internal)
         self.assertEqual({k for row in items for k in row},
                          {"key","name","transport","category","plugin","included","enabled","editable","required",
-                          "description","locations","endpoint"})
+                          "pluginMarketplace","description","locations","endpoint"})
+        self.assertEqual(items[1]["pluginMarketplace"], "openai-bundled")
         self.assertEqual(items[0]["category"],"personal")
         self.assertTrue(items[0]["required"])
         self.assertFalse(items[0]["included"])
@@ -71,6 +72,21 @@ class MCPTests(unittest.TestCase):
         cfg = {"mcp_servers":{"mine":{"command":"secret"}},"plugins":{OWNER:{"enabled":True}}}
         item, = server_records([server("mine")],cfg,{"mine":{OWNER}})
         self.assertEqual((item["category"],item["_pluginId"],item["editable"]),("personal","",True))
+
+    def test_ambiguous_disabled_plugins_do_not_hide_active_owners(self):
+        active = dict(id=OWNER, name="calendar", installed=True, enabled=True)
+        disabled = dict(id="other@openai-bundled", name="other", installed=True, enabled=False)
+
+        def call(method, params):
+            if method == "plugin/installed":
+                return {"marketplaces":[dict(name="openai-bundled", path="/tmp/market.json",
+                                             plugins=[active, disabled, disabled])]}
+            self.assertEqual(params["pluginName"], "calendar")
+            return {"plugin":{"summary":active, "mcpServers":["events"]}}
+
+        owners, _, blocked = plugin_owners(call, "/tmp")
+        self.assertEqual(owners, {"events":{OWNER}})
+        self.assertFalse(blocked)
 
     def test_duplicate_servers_and_stale_manifests_are_rejected(self):
         with self.assertRaises(ValueError):

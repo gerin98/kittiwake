@@ -80,7 +80,7 @@ The app reads the files below in your Codex home. It also reads `models_cache.js
 | Location | Contents |
 | --- | --- |
 | `config.toml` | Global settings and switches for skills, MCP servers and plugins |
-| `<name>.config.toml` | A named profile and its skill and MCP server overrides |
+| `<name>.config.toml` | A named profile and its overrides for skills, MCP servers and plugins |
 | `AGENTS.md` | Global instructions, including the optional [automatic delegation section](profiles.md#automatic-delegation). When this file changes, Undo stores the whole previous file. |
 | `agents/` | Shared specialist definitions |
 | `profile-editor-roles/<name>/` | Profile-specific copies of specialist definitions and instructions |

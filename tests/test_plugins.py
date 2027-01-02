@@ -71,7 +71,8 @@ class PluginTests(unittest.TestCase):
                                                                "marketplacePath":"/private/marketplace.json"}))
             return {"plugin":detail}
 
-        with patch("backend.plugin_inventory.with_server", side_effect=lambda exe, cwd, query, home: query(call)):
+        with patch("backend.plugin_inventory.with_server",
+                   side_effect=lambda exe, cwd, query, home, profile=None: query(call)):
             rows, issues = read_plugins("codex", "/", "/", self.config, details=True)
             self.assertEqual(issues, 1)
             self.assertEqual(rows[0]["skills"], ["orchard:pick"])
@@ -82,6 +83,9 @@ class PluginTests(unittest.TestCase):
                     rows, _ = read_plugins("codex", "/", "/", self.config, details=True)
                     self.assertNotIn("skills", rows[0])
                     self.assertNotIn("servers", rows[0])
+            with patch.dict(detail, {"skills":None}):
+                rows, _ = read_plugins("codex", "/", "/", self.config, details=True)
+                self.assertTrue(rows[0]["editable"])
 
     def test_unavailable_manifest_preserves_installation_and_switch(self):
         def call(method, params):
@@ -89,7 +93,8 @@ class PluginTests(unittest.TestCase):
                 return {"marketplaces":[marketplace()]}
             raise TimeoutError("private")
 
-        with patch("backend.plugin_inventory.with_server", side_effect=lambda exe, cwd, query, home: query(call)):
+        with patch("backend.plugin_inventory.with_server",
+                   side_effect=lambda exe, cwd, query, home, profile=None: query(call)):
             rows, issues = read_plugins("codex", "/", "/", self.config, details=True)
         self.assertEqual(issues, 0)
         self.assertTrue(rows[0]["editable"])
@@ -121,6 +126,58 @@ class PluginTests(unittest.TestCase):
         expected = SETTINGS.replace(b"true # keep", b"false # keep").replace(
             b'orchard@other"]\nenabled = false', b'orchard@other"]\nenabled = true')
         self.assertEqual(result, expected)
+
+    def test_profile_switches_and_reset_preserve_nested_tool_settings(self):
+        original = b'''# Keep the local server preference
+[plugins."orchard@garden".mcp_servers.harvest]
+enabled = false # local server
+
+[plugins."orchard@garden".mcp_servers.harvest.tools.pick]
+approval_mode = "prompt"
+'''
+        rows = plugin_records([marketplace(), marketplace("other", enabled=False)], self.config,
+                              profile=tomllib.loads(original.decode()))
+        self.assertTrue(all(row["editable"] and not row["overridden"] for row in rows))
+        changes = [dict(key=row["key"], enabled=not row["enabled"]) for row in rows]
+        saved = update_settings(original, "plugins", changes, rows, scoped=True)
+        expected = tomllib.loads(original.decode())
+        expected["plugins"]["orchard@garden"]["enabled"] = False
+        expected["plugins"]["orchard@other"] = {"enabled":True}
+        self.assertEqual(tomllib.loads(saved.decode()), expected)
+
+        rows = plugin_records([marketplace(enabled=False), marketplace("other")], self.config, profile=expected)
+        self.assertTrue(all(row["editable"] and row["overridden"] for row in rows))
+        self.assertEqual({row["marketplace"]:row["globalEnabled"] for row in rows}, {"garden":True, "other":False})
+        reset = [dict(key=row["key"], enabled=None) for row in rows]
+        restored = update_settings(saved, "plugins", reset, rows, scoped=True)
+        self.assertEqual(tomllib.loads(restored.decode()), tomllib.loads(original.decode()))
+        self.assertIn(original, restored)
+
+    def test_profile_plugin_rejects_managed_changes_and_invalid_resets(self):
+        item, = plugin_records([marketplace()], self.config)
+        reset = [{"key":item["key"], "enabled":None}]
+        for overridden, default in ((False, True), (True, None)):
+            row = dict(item, overridden=overridden, globalEnabled=default)
+            with self.subTest(row=row), self.assertRaises(ValueError):
+                update_settings(SETTINGS, "plugins", reset, [row], scoped=True)
+        local = {"plugins":{"orchard@garden":{"enabled":False}}}
+        invalid = {"plugins":{"orchard@garden":{"enabled":"private"}}}
+        row, = plugin_records([marketplace(enabled=False)], invalid, profile=local)
+        self.assertFalse(row["editable"])
+        self.assertNotIn("private", json.dumps(public_items([row])))
+        for catalog in (marketplace(enabled=False, disabledReason="policy"), marketplace(enabled=True)):
+            row, = plugin_records([catalog], self.config, profile=local)
+            self.assertFalse(row["editable"])
+            with self.assertRaises(ValueError):
+                update_settings(b"", "plugins", [dict(key=row["key"], enabled=not row["enabled"])],
+                                [row], scoped=True)
+
+    def test_profile_reset_drops_last_plugin_override_even_when_it_matches_global(self):
+        local = b'model = "demo"\n\n[plugins."orchard@garden"]\nenabled = true\n'
+        rows = plugin_records([marketplace()], self.config, profile=tomllib.loads(local.decode()))
+        self.assertTrue(rows[0]["overridden"])
+        reset = [dict(key=rows[0]["key"], enabled=None)]
+        self.assertEqual(update_settings(local, "plugins", reset, rows, scoped=True), b'model = "demo"\n')
 
     def test_reject_entire_batch_on_invalid_or_stale_switch(self):
         records = plugin_records([marketplace(), marketplace("other", enabled=False)], self.config)
