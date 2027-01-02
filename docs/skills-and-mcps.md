@@ -50,13 +50,19 @@ The overview is read-only. It compares saved settings. Choosing either side leav
 ## Move a tool to another group
 
 1. In the sidebar under **Tool catalog**, choose **Skills** or **MCPs**. You can also click a tool’s name in the profile editor to open its catalog entry.
-2. Choose **Edit groups**. Select a skill or server, then choose a destination under **Group** in the details pane.
+2. Choose **Edit groups**. Select a skill or server, then choose a destination under **Group** in the details pane. Use **Custom** for tools you built or customized. Git is optional.
 3. Check the item name and both groups, then choose **Move to** followed by the destination. To keep the current group, choose **Cancel** or press **Escape**.
 4. Move any other tools, then choose **Done**. Each confirmed move takes effect immediately.
 
-If a moved item disappears from the profile editor’s current filter, choose **All** or its destination group to find it.
+After a move to **Custom**, the catalog list shows **Custom** in place of **Personal** or **Direct setup**. The details still show the original source. If a tool disappears from the profile editor’s current filter, choose **All** or its destination group.
 
-Kittiwake remembers confirmed moves in macOS preferences for the current Codex home. The source stays the same, so personal paths and plugin badges follow the item. Moving a tool leaves its files, switches, drafts and undo history untouched. Move a skill back to its original group to restore automatic grouping.
+Kittiwake remembers moves on this Mac for the current Codex home. Directly configured servers with the same name share a group across profiles. Moves leave files, switches, drafts and undo history untouched. Use **Edit groups** to move a tool back.
+
+### Git author and suggestions
+
+When local history is available, **Git author** shows the author of the most recent commit that added the file at its current path. Kittiwake checks a personal skill’s `SKILL.md` or a directly configured MCP server’s verified local launch script, Python module or executable. It skips settings files and remote servers.
+
+If the author’s email [matches your Git email](setup.md#storage-and-privacy) and the tool is still in its original group, choose **Suggested group → Move to Custom…** in the details pane. The tool moves only after you confirm.
 
 ## Find a skill
 
@@ -73,7 +79,7 @@ The app asks the local Codex CLI for `skills/list` from your home directory. Ski
 
 ## Find an MCP server
 
-In **Tool catalog → MCPs**, look for servers reported by `codex mcp list --json`, including servers found only in a saved profile. New servers start in **Installed**. Choose **Edit groups** to [move servers](#move-a-tool-to-another-group) you built or customized to **Custom**. The app remembers the group by server name and source across refreshes and updates.
+In **Tool catalog → MCPs**, look for servers reported by `codex mcp list --json`, including servers found only in a saved profile. New servers start in **Installed**. You can [move them to Custom](#move-a-tool-to-another-group).
 
 Use **All sources** to filter either group by **Direct setup**, **Plugins** or **Other**. A server configured directly in your Codex settings can still belong in **Installed**. Search matches descriptions, paths and HTTP origins.
 

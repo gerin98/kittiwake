@@ -93,6 +93,8 @@ Choose **Kittiwake → Settings → Delete undo copy** and confirm to discard th
 
 The app runs a local Python interpreter and queries the installed Codex CLI for [skills, MCP servers and plugins](skills-and-mcps.md). It checks local plugin definitions and shows selected paths and HTTP origins. The editor does not send a prompt to a model. The CLI has its own account and network behavior. Use trusted installations of both tools.
 
+When the Tool catalog loads or refreshes, Kittiwake checks local Git history for [Custom group suggestions](skills-and-mcps.md#git-author-and-suggestions). It compares the file author’s email with your configured Git email for that repository, using `author.email` if set and otherwise `user.email`. The lookup never fetches from remotes. Only the author’s name and the suggestion reach the interface. Both email addresses stay in the local lookup.
+
 Keep your Codex home outside the checkout. Exclude real configuration, credentials, caches, undo files and built apps from commits. Follow the [reporting guide](../SECURITY.md) before sharing a bug report.
 
 Kittiwake saves appearance, profile and specialist icons, launch flags and group choices in macOS preferences. Each Codex home has its own icons, flags and groups. The app appends [launch flags](profiles.md#edit-profile-details) to `codex -p <name>` and copies the full command without running it. Keep credentials and other secrets out of the flags.

@@ -608,8 +608,35 @@ assert.equal(els.editor.hidden,false)
 assert.match(els.skillResults.text,/no installed skills/i)
 assert.deepEqual(api.get(),draft)
 
-// Group controls appear only in the catalog's edit mode. A move changes a
-// local preference without altering either the provider or the Codex draft.
+// Group changes are local preferences. Git authorship can suggest a move
+// while browsing, and the full group picker appears only in Edit groups.
+function acceptCustomSuggestion(kind,item,source) {
+  const start = messages.length
+  const pill = /catalog-pill tone-orange">Custom</
+  const row = () => els.catalogList.text.split('id="catalogItem0"')[1].split('</button>')[0]
+  assert.equal(els.catalogEdit['aria-pressed'],'false')
+  assert.match(els.catalogDetails.text,/Git author/)
+  assert.match(els.catalogDetails.text,/Alex &lt;Dev&gt; &amp; Co/)
+  assert.doesNotMatch(els.catalogDetails.text,/<Dev>/)
+  assert.match(els.catalogDetails.text,/Suggested group/)
+  assert.match(row(),source)
+  els.suggestCustom.onclick()
+  assert.equal(els.groupConfirm.open,true)
+  assert.match(els.groupConfirm.text,/Move to Custom/)
+  els.groupCancel.onclick()
+  assert.match(row(),source)
+  assert.equal(messages.length,start)
+  els.suggestCustom.onclick()
+  els.groupMove.onclick()
+  assert.deepEqual(messages.slice(start),[{action:kind+'Group',key:item.key,group:'custom'}])
+  assert.match(row(),pill)
+  assert.doesNotMatch(row(),source)
+  assert.match(els.catalogDetails.text,source)
+  assert.match(els.catalogDetails.text,pill)
+  assert(!els.suggestCustom)
+  assert.equal(els.catalogEdit['aria-pressed'],'false')
+  assert.deepEqual(api.get(),draft)
+}
 function editCatalogGroup(info) {
   info?.onclick()
   assert.equal(els.catalog.hidden,false)
@@ -629,25 +656,37 @@ function returnFromGroup() {
   assert.equal(els.editor.hidden,false)
 }
 {
+  const authored = {gitAuthor:'Alex <Dev> & Co',suggestCustom:true}
   const catalogItems = {
-    skills:[listed[0],listed[1],{...listed[2],groupKey:''},{...listed[1],key:'disabled',groupKey:'other',name:'notion:other',pluginMarketplace:'other',
-      title:'Unavailable in this profile',disabledByPlugin:true,enabled:false,editable:false}],
-    mcps:[...servers,{...servers[1],key:'notes',plugin:'notion',pluginMarketplace:'garden',name:'<notes_server>'},
+    skills:[{...listed[0],...authored},listed[1],{...listed[2],groupKey:''},
+      {...listed[1],key:'disabled',groupKey:'other',name:'notion:other',pluginMarketplace:'other',
+        title:'Unavailable in this profile',disabledByPlugin:true,enabled:false,editable:false},
+      {...listed[0],key:'foreign',groupKey:'foreign',name:'shared',title:'Shared',
+        path:'/example/shared/SKILL.md',gitAuthor:'Someone Else'}],
+    mcps:[{...servers[0],...authored},...servers.slice(1),
+      {...servers[1],key:'notes',plugin:'notion',pluginMarketplace:'garden',name:'<notes_server>'},
       {...servers[0],key:'profile',groupKey:'direct',profile:'everyday',locations:[
-        {label:'Profile settings',path:'/example/everyday.config.toml'}]}],
+        {label:'Profile settings',path:'/example/everyday.config.toml'}]},
+      {...servers[0],key:'foreign',name:'another_demo',gitAuthor:'Someone Else'}],
     plugins
   }
+  const beforeLoad = messages.length
   els.skillsNav.onclick()
   for (const kind of ['plugins','mcps','skills']) {
     const request = readRequest('catalog',kind)
     assert(!request.scope)
     const rows = catalogItems[kind].map(({enabled,editable,disabledByPlugin,...fields})=>fields)
-    replyTo(request,{[kind]:rows,...(kind==='mcps'?{customKeys:['direct']}:{})})
+    replyTo(request,{[kind]:rows})
   }
+  assert(!messages.slice(beforeLoad).some(m=>['skillGroup','mcpGroup','preview','save'].includes(m.action)))
   assert.match(els.catalogList.text,/catalog-pill tone-teal">Personal</)
   assert.match(els.catalogList.text,/catalog-pill tone-violet">notion@garden</)
   assert.match(els.catalogList.text,/catalog-pill tone-blue">Built-in</)
   assert.match(els.catalogDetails.text,/catalog-pill tone-teal">Personal</)
+  acceptCustomSuggestion('skill',listed[0],/catalog-pill tone-teal">Personal</)
+  els.catalogItem4.onclick()
+  assert.match(els.catalogDetails.text,/Someone Else/)
+  assert(!els.suggestCustom)
   editCatalogGroup()
   els.catalogItem2.onclick()
   assert.match(els.catalogDetails.text,/id="skillGrouppersonal"[^>]*disabled/)
@@ -660,7 +699,12 @@ function returnFromGroup() {
   assert.equal(els.catalogEdit['aria-pressed'],'false')
   assert.doesNotMatch(els.catalogDetails.text,/group-choice/)
   assert.match(els.catalogList.text,/catalog-pill tone-slate">Other</)
+  acceptCustomSuggestion('mcp',servers[0],/catalog-pill tone-teal">Direct setup</)
+  els.catalogItem5.onclick()
+  assert.match(els.catalogDetails.text,/Someone Else/)
+  assert(!els.suggestCustom)
   els.catalogItem4.onclick()
+  assert.match(els.catalogList.text,/catalog-pill tone-orange">Custom · Everyday</)
   assert.match(els.catalogDetails.text,/catalog-pill tone-teal">Direct setup · Everyday</)
   assert.match(els.catalogDetails.text,/catalog-pill tone-orange">Custom</)
   editCatalogGroup()
@@ -669,17 +713,26 @@ function returnFromGroup() {
   els.currentNav.onclick()
 }
 els.refreshSkills.onclick()
-inventory('skills',listed,'')
+inventory('skills',listed,'',{skillGroups:{key0:'custom'}})
 els.skillFilter.onclick()
 assert.equal(els.skillFilter['aria-expanded'],'true')
+els.filtercustom.onclick()
+assert(els.skillSwitch0 && !els.skillSwitch1 && !els.skillSwitch2)
+editCatalogGroup(els.skillInfo0)
+noGroupChange('skill','custom')
+regroup('skill',listed[0],'custom','personal')
+returnFromGroup()
 els.filterpersonal.onclick()
 search('skillSearch','Test USER')
 editCatalogGroup(els.skillInfo0)
 noGroupChange('skill','personal')
+regroup('skill',listed[0],'personal','custom','cancel')
 regroup('skill',listed[0],'personal','plugins','cancel')
 regroup('skill',listed[0],'personal','plugins','escape')
 regroup('skill',listed[0],'personal','plugins')
 noGroupChange('skill','plugins')
+els.catalogEdit.onclick()
+assert(!els.suggestCustom)
 returnFromGroup()
 assert.equal(els.skillSearch.value,'Test USER')
 assert.doesNotMatch(els.skillResults.text,/Review &lt;A&gt;/)

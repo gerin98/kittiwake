@@ -17,6 +17,13 @@ function catalogPill(category, label) {
   return `<span class="catalog-pill tone-${catalogTones[category] || 'slate'}">${esc(label)}</span>`
 }
 
+function catalogLabel(kind, item) {
+  if (item.category === 'personal' && inventories[kind].groupFor(item) === 'custom') {
+    return catalogPill('custom', item.profile ? 'Custom · '+title(item.profile) : 'Custom')
+  }
+  return catalogPill(item.category, catalogSource(kind,item))
+}
+
 function catalogLocations(kind, item) {
   if (kind === 'skills' && item.category === 'personal' && item.path) {
     return [{label:'Skill file', path:item.path}]
@@ -123,7 +130,7 @@ const catalog = {
         const status = inventory.element('Status')?.textContent
         this.render()
         if (status && inventory.element('Status')) inventory.element('Status').textContent = status
-        if (focus?.startsWith(inventory.prefix+'Group')) $(focus)?.focus({preventScroll:true})
+        if (focus === 'suggestCustom' || focus?.startsWith(inventory.prefix+'Group')) $(focus)?.focus({preventScroll:true})
       }
       return
     }
@@ -180,7 +187,7 @@ const catalog = {
       return `<button class="plain" id="catalogItem${i}" aria-pressed="${i === active}"
           title="${esc(identity(kind,item)+' · '+catalogSource(kind,item))}">
         ${overviewBadge(kind,item,'slate')}<span>${esc(item.title || item.name)}
-          ${catalogPill(item.category, catalogSource(kind,item))}</span>
+          ${catalogLabel(kind,item)}</span>
       </button>`
     }).join('') || `<p class="skill-empty">${empty}</p>`
     for (const [position,i] of visible.entries()) {
@@ -226,6 +233,14 @@ const catalog = {
       if (plugin) fields.push(`<dt>Provided by</dt><dd><button class="plain" id="catalogParent">${icon('plugin')}${esc(plugin.title || plugin.name)} ›</button></dd>`)
       else add(sameGroup ? 'Source & group' : 'Source', catalogSource(kind,item), item.category)
       if (!this.editing && !sameGroup) add('Group', inventory.groups[group]?.name, group)
+      if (item.gitAuthor) {
+        fields.push(`<dt>Git author</dt><dd>${esc(item.gitAuthor)}<small>Added this file at its current path.</small></dd>`)
+      }
+      if (!this.editing && this.canGroup(inventory, item, 'custom')) {
+        fields.push(`<dt>Suggested group</dt><dd>
+          <button class="plain" id="suggestCustom" aria-haspopup="dialog">Move to Custom…</button>
+          <small>The author’s email matches your Git email.</small></dd>`)
+      }
     }
     add('Marketplace', plugin?.marketplace || item.pluginMarketplace, kind === 'plugins' && !item.included ? 'marketplace' : null)
     if (plugin?.included || item.included) add('Distribution', 'Included with Codex', 'included')
@@ -267,7 +282,7 @@ const catalog = {
       for (const key of Object.keys(inventory.groups)) {
         click(inventory.prefix+'Group'+key, () => this.confirmGroup(inventory, item, key))
       }
-    }
+    } else click('suggestCustom', () => this.confirmGroup(inventory, item, 'custom'))
     const follow = (id, target) => {
       showPage(id, target)
       $('catalogDetails').scrollTop = 0
@@ -287,10 +302,12 @@ const catalog = {
     })
   },
 
-  canGroup(inventory, item) {
+  canGroup(inventory, item, group) {
     const list = this.lists.get(inventory.id)
+    const suggested = group === 'custom' && item.category === 'personal' && item.suggestCustom === true &&
+      inventory.groupFor(item) === inventory.defaultGroup(item)
     // A failed plugin lookup gives a temporary “Other” identity.
-    return this.editing && page === inventory.id && page !== 'plugins' &&
+    return (this.editing || suggested) && page === inventory.id && page !== 'plugins' &&
       this.selected === item && list?.items.includes(item) && !!item.key &&
       (page !== 'skills' || !!item.groupKey) && !(list.error && item.category === 'other')
   },
@@ -313,16 +330,18 @@ const catalog = {
   confirmGroup(inventory, item, group) {
     const dialog = $('groupConfirm')
     const from = inventory.groupFor(item)
-    if (dialog.open || !this.canGroup(inventory, item) || !Object.hasOwn(inventory.groups, group) || group === from) return
+    if (dialog.open || !this.canGroup(inventory, item, group) || !Object.hasOwn(inventory.groups, group) || group === from) return
     const before = inventory.groups[from], after = inventory.groups[group]
     const label = item.title || item.name
+    const shared = inventory.id === 'mcps' && this.lists.get('mcps').items.some(other =>
+      other !== item && (other.groupKey || other.key) === (item.groupKey || item.key))
     dialog.innerHTML = `<h2 id="groupTitle">Move “${esc(label)}”?</h2>
       <div id="groupRoute">
         <div><small>From</small><b>${icon(before.icon)}${before.name}</b></div>
         ${icon('back')}
         <div><small>To</small><b>${icon(after.icon)}${after.name}</b></div>
       </div>
-      <p id="groupNote">Only the group in Kittiwake will change. Files, settings and pending edits stay the same.</p>
+      <p id="groupNote">${shared ? 'Direct setups with this name share a group across profiles. ' : ''}Only the group in Kittiwake will change. Files, settings and pending edits stay the same.</p>
       <div class="actions">
         <button id="groupCancel" autofocus>Cancel</button>
         <button id="groupMove" class="primary">Move to ${after.name}</button>
@@ -331,16 +350,23 @@ const catalog = {
     click('groupMove', () => {
       if (!dialog.open) return
       dialog.close()
-      if (!this.canGroup(inventory, item) || inventory.groupFor(item) !== from) {
+      if (!this.canGroup(inventory, item, group) || inventory.groupFor(item) !== from) {
         notify('The list changed. Select the tool and try again.')
         return
       }
       send({action:inventory.prefix+'Group', key:item.key, group})
       inventory.setGroup(item, group)
+      this.render()
+      if (!this.editing) {
+        $('catalogDetails').focus({preventScroll:true})
+        notify('Moved to '+after.name)
+        return
+      }
       for (const key of Object.keys(inventory.groups)) {
         $(inventory.prefix+'Group'+key).setAttribute('aria-pressed', String(group === key))
       }
       inventory.element('Status').textContent = 'Moved to '+after.name
+      $(inventory.prefix+'Group'+group).focus({preventScroll:true})
     })
     showNestedDialog(dialog)
   }

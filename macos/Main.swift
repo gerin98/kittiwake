@@ -58,7 +58,7 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
   private var personalSkillFiles = [String: String]()
   private var serverIdentities = [String: String]()
   private var skillIdentities = [String: (preference: String, source: String)]()
-  private let skillGroupNames: Set<String> = ["personal", "plugins", "builtin", "other"]
+  private let skillGroupNames: Set<String> = ["personal", "custom", "plugins", "builtin", "other"]
   private var serverFiles = [String: Set<String>]()
   private var specialistSources = Set<String>()
   private var profileNames = Set<String>()

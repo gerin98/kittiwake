@@ -20,6 +20,7 @@ from backend.codex_client import public_items
 from backend.library_config import LIBRARIES, library_records, tools_plan
 from backend.profile_catalog import (CATALOG, DIRECTORY, catalog_path, fingerprint, read_pin,
                                      protect_shared, regular, snapshot, ultra_default)
+from backend.tool_authors import add_git_authors
 
 IDENT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*")
 PROFILE_PATH = re.compile(rf"{IDENT.pattern}\.config\.toml")
@@ -612,6 +613,8 @@ def process_request(home, message):
         items, issues = library_records(home, files.get("config.toml", b""), kind,
                                         details=True, catalog_profiles=profiles)
         rows = public_items(items)
+        if kind in ("skills", "mcps"):
+            add_git_authors(kind, rows)
         for row in rows:
             for key in ("enabled", "editable", "disabledByPlugin"):
                 row.pop(key, None)

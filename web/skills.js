@@ -8,8 +8,10 @@ const sources = {
   other: {name:'Other', icon:'folder'}
 }
 // These are organization preferences. The original category still controls the Codex setting.
+const customGroup = {name:'Custom', icon:'code', hint:'Built or customized by you'}
+const skillGroups = {...sources, custom:customGroup}
 const mcpGroups = {
-  custom: {name:'Custom', icon:'code', hint:'Built or customized by you'},
+  custom: customGroup,
   installed: {name:'Installed', icon:'download', hint:'From apps, plugins and other providers'}
 }
 const mcpSources = {all:'All sources', personal:'Direct setup', plugins:'Plugins', other:'Other'}
@@ -44,7 +46,7 @@ function pluginSummary(item) {
 
 function matchesTool(s, query) {
   return !query || [s.title, s.name, pluginName(s), s.description, s.short, s.path, transportType(s), s.endpoint,
-    s.marketplace, s.developer, s.version, s.profile, ...(s.skills || []), ...(s.servers || []),
+    s.marketplace, s.developer, s.gitAuthor, s.version, s.profile, ...(s.skills || []), ...(s.servers || []),
     ...(s.locations || []).flatMap(loc => [loc.label, loc.path]),
     s.included ? 'included with codex' : ''].some(v => v?.toLowerCase().includes(query))
 }
@@ -374,7 +376,7 @@ class Inventory {
 }
 
 const inventories = {
-  skills: new Inventory('skills','Skills','skill','skill','library',sources),
+  skills: new Inventory('skills','Skills','skill','skill','library',skillGroups),
   mcps: new Inventory('mcps','MCPs','mcp','MCP server','server',mcpGroups),
   plugins: new Inventory('plugins','Plugins','plugin','plugin','plugin',pluginGroups)
 }

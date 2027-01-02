@@ -511,7 +511,8 @@ dialog .review-file { justify-content: start; margin: 12px 0 0 }
 #catalogDetails dt, .mcp-location b { color: var(--muted); font-weight: 500 }
 #catalogDetails dd { margin: 0; font-weight: 520 }
 #catalogDetails .plain { color: var(--purple); white-space: normal; text-align: left }
-#catalogParent { margin: -4px }
+#catalogParent, #suggestCustom { margin: -4px }
+#catalogDetails dd small { margin-top: 3px; font-size: 12px }
 #catalogDetails .related { width: 100%; gap: 9px; padding: 10px 5px }
 .related small { margin-left: auto; white-space: nowrap }
 .related span { color: var(--ink); overflow-wrap: anywhere }
@@ -606,6 +607,9 @@ dialog .review-file { justify-content: start; margin: 12px 0 0 }
   .library-nav .caption { padding-top: 10px; margin-top: 6px }
   .caption { margin-block: 6px }
   aside footer { padding-top: 6px }
+}
+@media(max-width: 1100px) {
+  .skill-group-choice .segments svg { display: none }
 }
 @media(max-width: 990px) {
   :root { --rail: 201px }
