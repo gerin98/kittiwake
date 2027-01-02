@@ -21,6 +21,7 @@ from backend.library_config import LIBRARIES, library_records, tools_plan
 from backend.profile_catalog import (CATALOG, DIRECTORY, catalog_path, fingerprint, read_pin,
                                      protect_shared, regular, snapshot, ultra_default)
 from backend.tool_authors import add_git_authors
+from backend.tool_icons import add_plugin_icons
 
 IDENT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*")
 PROFILE_PATH = re.compile(rf"{IDENT.pattern}\.config\.toml")
@@ -651,6 +652,8 @@ def process_request(home, message):
         rows = public_items(items)
         if kind in ("skills", "mcps"):
             add_git_authors(kind, rows)
+        elif kind == "plugins":
+            add_plugin_icons(home, rows)
         for row in rows:
             for key in ("enabled", "editable", "disabledByPlugin"):
                 row.pop(key, None)

@@ -491,6 +491,10 @@ dialog .review-file { justify-content: start; margin: 12px 0 0 }
 .catalog-tools input { flex: 1; -webkit-appearance: none }
 .catalog-panes { display: grid; grid-template-columns: max(247px, 33%) minmax(0,1fr); flex: 1; min-height: 0; margin: 0; padding: 0; overflow: hidden }
 #catalogList, #catalogDetails { overflow: auto; min-width: 0; overflow-wrap: anywhere }
+#catalog .role-badge img { width: 78%; height: 78%; object-fit: contain; border-radius: 20% }
+#catalog .role-badge:has(.icon) svg,
+:root[data-appearance="light"] #catalog .iconDark,
+:root[data-appearance="dark"] #catalog .role-badge:has(.iconDark) :is(svg, .icon) { display: none }
 #catalogList { padding: 8px 7px; border-right: 1px solid var(--line) }
 #catalogList button { width: 100%; padding: 10px 9px; gap: 10px; border-radius: 8px; text-align: left; color: var(--ink) }
 #catalogList button > span:last-child { text-overflow: ellipsis; overflow: hidden }

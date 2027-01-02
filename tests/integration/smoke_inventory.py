@@ -65,7 +65,11 @@ enabled = false
         "policy":{"installation":"AVAILABLE","authentication":"ON_USE"}, "category":"Productivity"}]}))
     for directory in (root/"plugins/orchard", home/"plugins/cache/garden/orchard/1.0.0"):
         put(directory/".codex-plugin/plugin.json", json.dumps({"name":"orchard","version":"1.0.0",
+            "interface":{"logo":"./assets/fruit.svg","logoDark":"./assets/fruit-dark.svg"},
             "description":"Sample plugin","skills":"./skills/","mcpServers":"./.mcp.json"}))
+        for filename, color in (("fruit.svg", "#27994f"), ("fruit-dark.svg", "#92edaf")):
+            put(directory/"assets"/filename, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">'
+                f'<circle cx="8" cy="8" r="6" fill="{color}"/></svg>')
         put(directory/".mcp.json", json.dumps({"mcpServers":{
             "orchard_live":{"command":"/no-such-stdio-command"},
             "orchard_off":{"command":"/no-such-stdio-command","enabled":False}}}))
@@ -225,7 +229,10 @@ def check_batch(home):
     assert not inventory("skills")["harvest"]["enabled"]
     assert inventory("mcps")["local_off"]["enabled"]
     check_blocked_children(home, "everyday")
-    assert catalog("plugins")["orchard"]["servers"] == ["orchard_live", "orchard_off"]
+    orchard = catalog("plugins")["orchard"]
+    assert orchard["servers"] == ["orchard_live", "orchard_off"]
+    assert orchard["icon"].startswith("data:image/svg+xml;base64,")
+    assert orchard["iconDark"] != orchard["icon"]
     assert catalog("skills")["orchard:harvest"]["pluginMarketplace"] == "garden"
     assert catalog("mcps")["orchard_off"]["pluginMarketplace"] == "garden"
     switches = tomllib.loads(profile.read_text())
@@ -239,6 +246,7 @@ def check_batch(home):
     # discovery has to fall back to installed manifests.
     config.write_bytes(original[config].replace(b"enabled = true", b"enabled = false", 1))
     try:
+        assert catalog("plugins")["orchard"]["icon"] == orchard["icon"]
         assert catalog("skills")["orchard:sibling"]["pluginMarketplace"] == "garden"
         assert catalog("mcps")["orchard_live"]["pluginMarketplace"] == "garden"
     finally:
