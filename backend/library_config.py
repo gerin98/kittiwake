@@ -8,7 +8,7 @@ import tomllib
 
 from backend import EditorError
 from backend.codex_client import codex_executable
-from backend.mcp_inventory import read_servers, server_path
+from backend.mcp_inventory import catalog_servers, read_servers, server_path
 from backend.plugin_inventory import read_plugins
 from backend.skill_inventory import read_skills
 
@@ -241,19 +241,22 @@ def update_settings(data, kind, changes, records, *, scoped=False, home=None):
     return text.encode("utf-8")
 
 
-def library_records(home, data, kind, scope="", local=b"", *, details=False):
+def library_records(home, data, kind, scope="", local=b"", *, details=False, catalog_profiles=None):
     require(kind in LIBRARIES, "Unknown inventory.")
     try:
         executable = codex_executable()
         profile = tomllib.loads(local.decode("utf-8")) if scope else None
         if kind == "skills":
-            records, issues = read_skills(executable, Path.home(), home=home, profile=profile)
+            records, issues = read_skills(executable, Path.home(), home=home, profile=profile,
+                                          catalog=catalog_profiles is not None)
             if scope:
                 profile_skills(records, profile, home)
             return records, issues
         config = tomllib.loads(data.decode("utf-8"))
         if kind == "plugins":
             return read_plugins(executable, Path.home(), home, config, profile=profile, details=details)
+        if catalog_profiles is not None:
+            return catalog_servers(executable, Path.home(), home, config, catalog_profiles)
         try:
             return read_servers(executable, Path.home(), home, config, scope=scope, profile=profile)
         except subprocess.CalledProcessError:
@@ -271,9 +274,15 @@ def library_records(home, data, kind, scope="", local=b"", *, details=False):
         raise EditorError("Codex could not verify the current list. Refresh and try again.") from None
 
 
-def library_plan(home, data, kind, changes, *, scope="", local=b"", new=False):
-    """Re-discover trusted selectors instead of taking paths or TOML keys from the UI."""
-    records, issues = library_records(home, data, kind, scope, local)
-    require(not issues, "Codex returned an incomplete list. Refresh before saving changes.")
-    return update_settings(local if scope or new else data, kind, changes, records,
-                           scoped=bool(scope or new), home=home)
+def tools_plan(home, data, tools, *, scope="", local=b"", new=False):
+    """Discover from saved inputs only. Stage child flags before disabling any parent."""
+    require(isinstance(tools, dict) and tools and tools.keys() <= set(LIBRARIES),
+            "Choose valid tool switches.")
+    result = local if scope or new else data
+    for kind in LIBRARIES:
+        if kind not in tools:
+            continue
+        records, issues = library_records(home, data, kind, scope, local)
+        require(not issues, "Codex returned an incomplete list. Refresh before saving changes.")
+        result = update_settings(result, kind, tools[kind], records, scoped=bool(scope or new), home=home)
+    return result

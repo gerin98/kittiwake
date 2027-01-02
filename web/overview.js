@@ -24,12 +24,12 @@ const serverBadges = new Map([
   ['postgres',['database','blue']], ['redshift',['database','orange']], ['slack',['chat','violet']]
 ])
 
-function overviewBadge(kind, item) {
+function overviewBadge(kind, item, tone) {
   if (kind === 'roles') return badgeHTML(roleBadge(item))
-  if (kind === 'plugins') return badgeHTML({icon:'plugin', color:'blue'})
-  if (kind === 'skills') return badgeHTML({icon:sources[item.category]?.icon || 'library', color:'teal'})
+  if (kind === 'plugins') return badgeHTML({icon:'plugin', color:tone || 'blue'})
+  if (kind === 'skills') return badgeHTML({icon:sources[item.category]?.icon || 'library', color:tone || 'teal'})
   const [icon, color] = serverBadges.get(item.name) || ['server','indigo']
-  return badgeHTML({icon, color})
+  return badgeHTML({icon, color:tone || color})
 }
 
 function overviewValue(kind, item) {
@@ -85,7 +85,6 @@ const overview = {
         <div><h1>Context overview</h1><p id="overviewHint"></p></div>
         <div class="actions">
           <button id="overviewRefresh" title="Read the latest tool and plugin lists from Codex">${icon('refresh')}Refresh</button>
-          <button class="library-back" id="overviewBack">${icon('back')}<span>Back to ${esc(title(p.name))}</span></button>
         </div>
       </header>
       <div class="tool-scope">
@@ -114,13 +113,12 @@ const overview = {
   },
 
   open() {
-    const selected = inventories.skills.scope
+    const selected = p.name
     this.scope = installed(selected) ? selected : ''
     this.compare = this.scope ? '' : state.profiles[1]?.name
     this.selectKind(this.kind)
     $('overviewHint').textContent = dirty() || hasSwitchChanges()
       ? 'Saved settings only. Pending edits are excluded.' : 'Saved settings for new sessions'
-    click('overviewBack', () => showPage('editor'))
     click('overviewRefresh', () => this.refresh())
     for (const kind of Object.keys(overviewCategories)) {
       click('overview'+title(kind), () => { this.selectKind(kind); this.render() })
@@ -284,7 +282,7 @@ const overview = {
       const item = a || b
       const local = source === 'Override' || source === 'Profile only'
       const glyph = local ? 'sliders' : scope ? 'link' : 'globe'
-      const subtitle = kind === 'plugins' ? item.name+'@'+item.marketplace : item.plugin
+      const subtitle = kind === 'plugins' ? item.name+'@'+item.marketplace : pluginName(item)
       const extra = subtitle ? `<small>${esc(subtitle)}</small>` : ''
       return `<tr>
         <td><div class="actions overview-name" title="${esc(item.name)}">${overviewBadge(kind,item)}<span>${esc(name)}${extra}</span></div></td>

@@ -4,14 +4,14 @@
 
 A named profile lets you choose models, reasoning modes, specialists, skills, MCP servers and plugins while keeping your global defaults intact. Select the profile in the sidebar to see its settings and copy its launch command.
 
-[Create a profile](#create-a-profile) · [Edit profile details](#edit-profile-details) · [Delete a profile](#delete-a-profile) · [Modes](#modes-and-appearance) · [Specialists](#subagents-and-specialists) · [Undo](#reload-discard-and-undo)
+[Create a profile](#create-a-profile) · [Save changes and switch profiles](#change-an-existing-profile) · [Edit profile details](#edit-profile-details) · [Delete a profile](#delete-a-profile) · [Modes](#modes-and-appearance) · [Specialists](#subagents-and-specialists) · [Undo](#reload-discard-and-undo)
 
 ## Create a profile
 
 1. Start with **Global defaults** or an existing profile. Choose **New profile**, enter a unique name such as `focus` and choose **Create draft**.
-2. Choose the lead model, mode and reasoning effort. Set the defaults for subagents and the maximum number that can run at once. Adjust individual specialists as needed.
-3. To customize tools, open **Skills**, **MCPs** or **Plugins**. Check that **Profile** shows your draft and adjust the switches.
-4. Choose **Review profile**. Check the settings, tool choices and affected files, then choose **Install profile**.
+2. On **Agents**, choose the lead model, mode and reasoning effort. Set the defaults for subagents and the maximum number that can run at once. Adjust individual specialists as needed.
+3. Use the **Skills**, **MCPs** and **Plugins** tabs under the draft’s name to adjust its switches.
+4. Choose **Review profile**. Check the settings, tool choices and affected files, then choose **Install profile** to save agents and tools together.
 5. Use the copy button beside the launch command or start the example profile in Terminal.
 
 ```sh
@@ -24,9 +24,14 @@ If the CLI warns that `--profile` requires embedded mode, the profile still load
 
 ## Change an existing profile
 
-**No pending changes** means the editor matches the saved settings. Edit a setting to reveal **Review changes**, then check the affected files before confirming. Unrelated settings stay in place. Start a new Codex session to use your changes.
+Select a saved profile or **Global defaults** in the sidebar. The name above the tabs tells you which settings you’re editing. A dot beside the name in the sidebar marks unsaved changes. Each tab shows its own pending count.
 
-For a saved profile, review and save tool switches separately on **Skills**, **MCPs** and **Plugins**. A dot in the sidebar marks each page with pending switches.
+- On **Agents**, choose **Review agents** to check changes to the lead, subagent defaults and specialists. **Discard agent edits** resets just these settings.
+- On **Skills**, **MCPs** or **Plugins**, choose [**Review tools**](skills-and-mcps.md#turn-tools-on-or-off) to check all three tabs together. **Discard tool edits** resets switches across all three tabs.
+
+Save either group first. The other stays open. Each save replaces the previous [undo point](#reload-discard-and-undo). Start a new Codex session to use the saved changes.
+
+You can browse **Context overview** and the **Tool catalog** at any time. Select the same profile again to resume editing. To switch to another profile or **Global defaults**, choose **Stay**, **Discard and switch** or **Review and save** when prompted. If both groups have edits, resolve each separately. Canceling a review or encountering a save error leaves you on the original profile with any unresolved edits. When you switch, the same tab stays open.
 
 Choose **Use as default** on a saved profile to apply its model choices without a CLI flag. Review the changes to the global model, subagent defaults and shared specialists. Other profiles can inherit these changes. Private specialists and tool overrides stay with their profile.
 
@@ -48,7 +53,7 @@ Select a saved profile in the sidebar and click the trash button in its header. 
 
 Kittiwake removes the profile configuration, its registered private specialists and its managed model catalog. Shared specialists and external files stay in place. If another profile uses a file marked for deletion, Kittiwake stops before changing anything.
 
-Choose **Undo last save** before your next save to restore the saved profile and its files. For a new, unsaved profile, choose **Discard** instead. Global defaults cannot be deleted.
+Choose **Undo last save** before your next save to restore the saved profile and its files. For a new, unsaved profile, choose **Discard draft** instead. Global defaults cannot be deleted.
 
 ## Modes and appearance
 
@@ -60,7 +65,7 @@ Choose **Undo last save** before your next save to restore the saved profile and
 
 Unavailable modes are dimmed. Open **Kittiwake → Settings…** or press **⌘,** to see your model count, default Ultra efforts and Persistent support.
 
-**Match macOS**, **Light** and **Dark** apply immediately. The app remembers your appearance separately from Codex settings. Use **Back** or **Escape** to return to your draft.
+**Match macOS**, **Light** and **Dark** apply immediately. The app remembers your appearance separately from Codex settings. Select the same profile or press **Escape** to return to your draft.
 
 ### Refresh an Ultra model list
 
@@ -78,7 +83,7 @@ Click ⓘ beside **Subagent defaults** or **Specialists** for examples based on 
 
 ### Automatic delegation
 
-In **Global defaults → Specialists**, turn on **Ask Codex to use specialists when helpful**. Choose **Review changes**, expand **Generated AGENTS.md section** and confirm. Start a new session to use it. Subagents consume additional tokens.
+In **Global defaults → Agents → Specialists**, turn on **Ask Codex to use specialists when helpful**. Choose **Review agents**, expand **Generated AGENTS.md section** and confirm. Start a new session to use it. Subagents consume additional tokens.
 
 Kittiwake adds a short rule to your Codex home’s `AGENTS.md` for all profiles. Codex uses the specialist descriptions already available in the active session, including private roles and overrides. Keep your own delegation rules outside Kittiwake’s markers. They take precedence.
 
@@ -88,10 +93,10 @@ To remove Kittiwake’s rule, clear the checkbox and confirm the removal. Your o
 
 ### Create a specialist
 
-1. Choose **Global defaults** for a shared role or a named profile for a private one.
+1. Choose **Global defaults** for a shared role or a named profile for a private one. Open **Agents**.
 2. Choose **New specialist**. To start from an existing role, click its ⓘ, expand **Configuration** to inspect its file and instructions, then choose **Use as template**.
 3. Enter a unique name, description and instructions. Set a model or reasoning effort if the role needs a fixed choice.
-4. Choose **Add to draft**. Click a row marked **New** to edit or discard it. Choose **Review changes** or **Review profile**, check the destination and confirm.
+4. Choose **Add to draft**. Click a row marked **New** to edit or discard it. Choose **Review agents** or **Review profile**, check the destination and confirm.
 5. Ask for the role by name in a new session. If you named it `release_auditor`, try the following request.
 
 > Use release_auditor to check the release notes against this diff. List anything missing before we ship.
@@ -115,12 +120,12 @@ Colors adapt to the theme. Profiles that share a definition file share its icon.
 | Curved arrow | Removes a local override and restores the global definition. |
 | Link | Opens a shortcut to the global settings for an inherited role. Codex cannot hide a single inherited role in one profile. |
 
-**Restore** cancels a pending removal. To proceed, choose **Review changes**, check the affected profiles and files, then choose **Confirm removal**. You can discard a new, unsaved role directly. Check your own rules for references to the removed role.
+**Restore** cancels a pending removal. To proceed, choose **Review agents**, check the affected profiles and files, then choose **Confirm removal**. You can discard a new, unsaved role directly. Check your own rules for references to the removed role.
 
 ## Reload, discard and undo
 
-- **Discard** drops unsaved edits to the current draft.
-- **Reload settings** rereads profiles, specialist files and the model cache. It asks before discarding drafts across pages and refreshes each tool list when you open it. The undo point stays intact.
-- **Undo last save** asks before restoring every file affected by the latest save. It can remove a new profile or bring back a deleted specialist. Undo stops if an affected file changed after the save.
+- For a new profile, **Discard draft** drops the whole draft. For saved settings, discard agent and tool edits separately.
+- **Reload settings** rereads profiles, specialist files and the model cache. It asks before discarding pending edits and refreshes each tool list when you open it. The undo point stays intact.
+- **Undo last save** asks before restoring every file affected by the latest save. It can restore a batch of tool switches even from another profile, remove a new profile or bring back a deleted specialist. Undo stops if an affected file changed after the save.
 
 There’s one [undo point](setup.md#storage-and-privacy) across profiles, specialists, skills, MCP servers and plugins. It survives a restart. The next save replaces it, and using Undo clears it. To discard the copy without restoring old settings, choose **Kittiwake → Settings → Delete undo copy** and confirm.

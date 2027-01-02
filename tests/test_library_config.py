@@ -7,7 +7,8 @@ import tomllib
 import unittest
 from unittest.mock import patch
 
-from backend.editor import UNDO, request
+from backend import EditorError
+from backend.editor import UNDO, request, write_one
 from backend.library_config import profile_skills, update_settings
 
 
@@ -231,6 +232,84 @@ class ProfileSwitchTests(unittest.TestCase):
             return_value=([record("a", "test"), record("b", "notion", plugin=PLUGIN, enabled=False)], 0)))
         self.plugins = self.enterContext(patch("backend.library_config.read_plugins",
             return_value=([record("p", "notion", plugin=PLUGIN)], 0)))
+
+    def files(self):
+        return {path.name:path.read_bytes() for path in self.home.iterdir() if path.is_file()}
+
+    def test_combined_profile_preview_and_save_use_saved_inputs_and_one_undo(self):
+        profile = self.home/"work.config.toml"
+        profile.write_bytes(profile.read_bytes() + b'''
+[[skills.config]]
+name = "notion:review"
+enabled = false
+''')
+        original = self.files()
+        state = request(self.home, {"action":"load"})
+        # Pin both inherited server values, reset one skill and disable its parent.
+        plan = dict(revision=state["revision"], scope="work", tools={
+            "plugins":[change("p", False)], "skills":[change("s", None)],
+            "mcps":[change("a", True), change("b", False)]})
+        self.skills.side_effect = lambda *args, **kwargs: ([record("s", "notion:review", CACHED, PLUGIN)], 0)
+        preview = request(self.home, dict(plan, action="preview"))
+        self.assertEqual(preview, {"files":[profile.name], "removed":[]})
+        self.assertEqual(self.files(), original)
+        saved = request(self.home, dict(plan, action="save"))
+        for discover in (self.plugins, self.servers, self.skills):
+            self.assertEqual(discover.call_count, 2)
+            for call in discover.call_args_list:
+                self.assertEqual(call.kwargs["profile"], parse(original[profile.name]))
+        self.assertEqual((self.home/"config.toml").read_bytes(), SERVERS)
+        self.assertTrue(profile.read_bytes().startswith(b'# retain\nmodel = "demo"\n'))
+        self.assertEqual(parse(profile.read_bytes()), {
+            "model":"demo", "mcp_servers":{"test":{"enabled":True}},
+            "plugins":{PLUGIN:{"enabled":False, "mcp_servers":{"notion":{"enabled":False}}}}})
+        self.assertEqual(set(json.loads((self.home/UNDO).read_bytes())), {profile.name})
+        with self.assertRaisesRegex(EditorError, "Reload"):
+            request(self.home, dict(plan, action="save"))
+        self.assertEqual(request(self.home, dict(action="undo", revision=saved["revision"])), state)
+        self.assertEqual(self.files(), original)
+
+    def test_combined_tools_require_explicit_target_and_only_valid_switches(self):
+        original = self.files()
+        switches = [change("s", False)]
+        tools = {"skills":switches}
+        invalid = [dict(tools=tools)]
+        invalid.extend(dict(tools=tools, scope=scope) for scope in ("../work", "Work", "missing", None, False))
+        invalid.extend(dict(tools=tools, scope="work", **extra) for extra in (
+            dict(profile=self.draft), dict(library="skills", changes=switches), dict(changes=switches),
+            dict(deleteProfile="work"), dict(renameProfile={"from":"work", "to":"travel"})))
+        invalid.extend(dict(scope="", tools=value) for value in (
+            None, [], {}, {"skills":[]}, {"skills":switches*2}, {"skills":[change("s", None)]},
+            {"skills":switches, "unknown":switches}, {"skills":switches, "mcps":[change("a", 0)]}))
+        for action in ("preview", "save"):
+            for args in invalid:
+                with self.subTest(action=action, args=args), self.assertRaises(EditorError):
+                    request(self.home, dict(args, action=action, revision=self.state["revision"]))
+                self.assertEqual(self.files(), original)
+
+    def test_failed_batch_after_preview_keeps_files_and_previous_undo(self):
+        first = request(self.home, dict(action="save", revision=self.state["revision"], profile=self.draft))
+        before = self.files()
+        plan = dict(scope="work", revision=first["revision"], tools={
+            "skills":[change("s", False)], "mcps":[change("a", False)], "plugins":[change("p", False)]})
+        request(self.home, dict(plan, action="preview"))
+        for discovery in (([], 0), ([record("p", "notion", plugin=PLUGIN, editable=False)], 0),
+                          ([record("p", "notion", plugin=PLUGIN)], 1)):
+            with self.subTest(discovery=discovery), patch("backend.library_config.read_plugins", return_value=discovery):
+                with self.assertRaises(EditorError):
+                    request(self.home, dict(plan, action="save"))
+                self.assertEqual(self.files(), before)
+
+        def fail_journal(path, old, new):
+            if path == self.home/UNDO:
+                self.assertNotEqual((self.home/"work.config.toml").read_bytes(), before["work.config.toml"])
+                raise OSError("simulated undo write failure")
+            return write_one(path, old, new)
+
+        with patch("backend.editor.write_one", fail_journal), self.assertRaisesRegex(OSError, "undo write"):
+            request(self.home, dict(plan, action="save"))
+        self.assertEqual(self.files(), before)
+        self.assertEqual(request(self.home, dict(action="undo", revision=first["revision"])), self.state)
 
     def test_new_profile_installs_all_lists_and_pins_inherited_values_in_one_save(self):
         self.draft["tools"]["plugins"] = [change("p", False)]

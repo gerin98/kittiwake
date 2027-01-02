@@ -53,7 +53,13 @@ command = "/no-such-stdio-command"
 enabled = false # keep inline comment
 ''')
     put(home/"everyday.config.toml", 'model_reasoning_effort = "medium"\n')
+    put(home/"travel.config.toml", '''[mcp_servers.only_here]
+url = "https://catalog.invalid/never-display-this-route?auth=never-display-this-token"
+enabled = false
+''')
     put(home/"skills/harvest/SKILL.md", "---\nname: harvest\ndescription: A sample personal skill\n---\nTest.\n")
+    long_name = "long-" + "sample-" * 8 + "id"
+    put(home/"skills"/long_name/"SKILL.md", f"---\nname: {long_name}\ndescription: A long path\n---\nTest.\n")
     put(root/".agents/plugins/marketplace.json", json.dumps({"name":"garden","plugins":[{
         "name":"orchard", "source":{"source":"local","path":"./plugins/orchard"},
         "policy":{"installation":"AVAILABLE","authentication":"ON_USE"}, "category":"Productivity"}]}))
@@ -180,7 +186,64 @@ def run_tests(root, home):
         (home/UNDO).unlink()
         print(kind, "preview, save, CLI rediscovery, stale edits, sibling isolation and exact Undo passed")
 
+    check_batch(home)
     check_profile(root, home)
+
+
+def check_batch(home):
+    profile, config = home/"everyday.config.toml", home/"config.toml"
+    original = {path:path.read_bytes() for path in (profile, config)}
+    state = request(home, {"action":"load"})
+
+    def inventory(kind):
+        data = request(home, dict(action=kind, scope="everyday"))
+        assert not data["issues"]
+        return {row["name"]:row for row in data[kind]}
+
+    def catalog(kind):
+        result = request(home, dict(action="catalog", kind=kind))
+        assert not result["issues"]
+        assert "never-display" not in json.dumps(result) and "no-such-stdio" not in json.dumps(result)
+        assert all("editable" not in row and "enabled" not in row for row in result[kind])
+        return {row["name"]:row for row in result[kind]}
+
+    server = catalog("mcps")["only_here"]
+    assert server["profile"] == "travel" and server["endpoint"] == "https://catalog.invalid"
+    assert server["locations"] == [dict(label="Profile settings", path=str(home/"travel.config.toml"))]
+    # Submit parent first and edit both a child and an independent item in each list.
+    targets = {"plugins":{"orchard":False}, "skills":{"harvest":False, "orchard:harvest":False},
+               "mcps":{"local_off":True, "orchard_off":True}}
+    tools = {}
+    for kind, edits in targets.items():
+        rows = inventory(kind)
+        tools[kind] = [dict(key=rows[name]["key"], enabled=enabled) for name, enabled in edits.items()]
+    plan = dict(scope="everyday", revision=state["revision"], tools=tools)
+    assert request(home, dict(plan, action="preview")) == {"files":[profile.name], "removed":[]}
+    assert all(path.read_bytes() == data for path, data in original.items())
+    saved = request(home, dict(plan, action="save"))
+    assert set(json.loads((home/UNDO).read_bytes())) == {profile.name}
+    assert not inventory("skills")["harvest"]["enabled"]
+    assert inventory("mcps")["local_off"]["enabled"]
+    check_blocked_children(home, "everyday")
+    assert catalog("plugins")["orchard"]["servers"] == ["orchard_live", "orchard_off"]
+    assert catalog("skills")["orchard:harvest"]["pluginMarketplace"] == "garden"
+    assert catalog("mcps")["orchard_off"]["pluginMarketplace"] == "garden"
+    switches = tomllib.loads(profile.read_text())
+    assert switches["plugins"]["orchard@garden"]["mcp_servers"]["orchard_off"]["enabled"] is True
+    assert any(r.get("name") == "orchard:harvest" and not r["enabled"] for r in switches["skills"]["config"])
+    assert config.read_bytes() == original[config]
+    assert request(home, dict(action="undo", revision=saved["revision"])) == state
+    assert all(path.read_bytes() == data for path, data in original.items())
+
+    # Also check the same choices with the plugin disabled globally, so catalog
+    # discovery has to fall back to installed manifests.
+    config.write_bytes(original[config].replace(b"enabled = true", b"enabled = false", 1))
+    try:
+        assert catalog("skills")["orchard:sibling"]["pluginMarketplace"] == "garden"
+        assert catalog("mcps")["orchard_live"]["pluginMarketplace"] == "garden"
+    finally:
+        config.write_bytes(original[config])
+    print("Combined tool save, child preferences, exact Undo and read-only catalog passed")
 
 
 def check_profile(root, home):

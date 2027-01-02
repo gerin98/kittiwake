@@ -15,18 +15,25 @@
   An independent macOS profile manager for Codex.
 </p>
 
-Save one profile for quick fixes and another for code reviews. Choose the models and specialists for each, then launch either with a single command.
+Save one profile for quick fixes and another for code reviews. Choose a profile in the sidebar, set up its agents and tools, then copy its launch command.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/kittiwake-dark.png">
-  <img src="docs/images/kittiwake.png" alt="The sample Focus profile in Ultra mode, with four specialists and Context overview in the sidebar.">
+  <img src="docs/images/kittiwake.png" alt="The Focus profile’s Agents tab in Ultra mode, with tabs for Skills, MCPs and Plugins and the Tool catalog in the sidebar.">
 </picture>
 
 - [**Profiles**](docs/profiles.md) — Choose models and reasoning effort, preview file changes and undo your last save.
 - [**Specialists**](docs/profiles.md#subagents-and-specialists) — Save reusable roles with their own instructions, models and icons. Enable [automatic delegation](docs/profiles.md#automatic-delegation) to ask Codex to use a specialist when it would help.
 - [**Context overview**](docs/skills-and-mcps.md#compare-saved-profiles) — Compare MCP servers, skills, plugins and specialists across saved profiles. Show only the differences or check which settings a profile inherits.
-- [**Skills and MCP servers**](docs/skills-and-mcps.md) — Choose tools for each profile or change global defaults. Try a [travel profile with just your flight server](docs/skills-and-mcps.md#use-only-the-flight-server-in-a-travel-profile).
+- [**Skills and MCP servers**](docs/skills-and-mcps.md) — Review skill, server and plugin switches together for a profile or for global defaults. Try a [travel profile with just your flight server](docs/skills-and-mcps.md#use-only-the-flight-server-in-a-travel-profile).
 - [**Plugins**](docs/skills-and-mcps.md#manage-installed-plugins) — Turn a plugin on or off for one profile or set the global default. Its individual skill and MCP settings stay intact.
+- [**Tool catalog**](docs/skills-and-mcps.md#browse-the-tool-catalog) — Look up sources and files or organize skills and MCP servers into groups while keeping your draft open.
+
+## Privacy
+
+**Kittiwake has no telemetry and collects no usage data.** Profile editing and Git author matching run locally without network requests. Kittiwake never uploads your settings, undo copy or Git email addresses.
+
+Optional update checks contact GitHub. Automatic checks are off by default. Kittiwake uses the installed Codex CLI to list tools, and that CLI can access the network independently. See [storage and privacy](docs/setup.md#storage-and-privacy) for details.
 
 ## Install on macOS
 
@@ -47,7 +54,7 @@ To build it yourself, install Xcode Command Line Tools, clone this repository, c
 
 Choose **New profile**, name it `focus` and select **Create draft**. Choose **Review profile** → **Install profile**, then run `codex -p focus`.
 
-[Setup and updates](docs/setup.md) · [Troubleshooting](docs/setup.md#troubleshooting) · [Storage and privacy](docs/setup.md#storage-and-privacy)
+[Setup and updates](docs/setup.md) · [Troubleshooting](docs/setup.md#troubleshooting)
 
 **Before sharing a bug report**, remove private instructions, paths and credentials. Never attach your settings or undo file. [Report a security issue privately](SECURITY.md).
 

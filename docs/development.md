@@ -7,16 +7,17 @@
 | Directory | What you’ll find |
 | --- | --- |
 | [`macos/`](../macos/) | The native window, WebKit bridge, macOS preferences, app metadata and icon generator |
-| [`web/`](../web/) | The profile editor, specialist icons, [skill, MCP and plugin views](../web/skills.js) and styles |
+| [`web/`](../web/) | The profile editor, specialist icons, [tool switches](../web/skills.js), [tool catalog and local groups](../web/catalog.js) and styles |
 | [`backend/`](../backend/) | Profile validation, saves, Undo, [model catalogs](../backend/profile_catalog.py), [Codex CLI access](../backend/codex_client.py) and [tool switches](../backend/library_config.py) including [installed plugins](../backend/plugin_inventory.py) |
 | [`tests/`](../tests/) | Offline Python and JavaScript tests, plus [integration checks](../tests/integration/) for the CLI and installer |
 | [`docs/`](./) | Setup, feature guides and screenshots |
 
 ## Trace a profile save
 
-1. In [`web/app.js`](../web/app.js), `previewProfile()` sends the draft to the native app. For a new profile, it includes pending skill, MCP server and plugin switches. Once the user reviews the file list, `confirmReview()` sends the save request on confirmation.
-2. In [`macos/Main.swift`](../macos/Main.swift), `userContentController` receives each WebKit message. For profile requests, `backend()` runs Python and returns the JSON response to the editor.
-3. In [`backend/editor.py`](../backend/editor.py), `request()` calls `plan()` for both actions. Preview returns the affected paths. Save checks for external edits, writes the files and records what Undo needs.
+1. [`web/app.js`](../web/app.js) keeps one editing target for all four profile tabs. For a first install, the profile request includes `profile.tools`. Subsequent agent and tool saves have separate reviews. [`web/skills.js`](../web/skills.js) tracks tool changes by kind and stable key, including rows hidden by filters.
+2. [`macos/Main.swift`](../macos/Main.swift) receives WebKit messages and runs the Python backend. Keep inventory replies associated with the requesting view, kind and scope. A delayed catalog or profile response must never replace another profile’s switches.
+3. For an existing profile, [`backend/editor.py`](../backend/editor.py) accepts a tool request with a revision, an explicit `scope` and a `tools` map. An empty scope selects `config.toml`. A profile name selects `<name>.config.toml`.
+4. [`backend/library_config.py`](../backend/library_config.py) validates all edited kinds against saved settings before applying child switches and then plugin changes to one in-memory file. Each entry pairs a key with an `enabled` value. Use `true` or `false` for an explicit setting and `null` to remove an override. Preview and save share the planner. Save rechecks the revision and inventory, then records one undo point for the whole batch.
 
 ## Find the source
 
@@ -60,7 +61,7 @@ The release job needs the repository Actions secret `SPARKLE_PRIVATE_KEY`. Only 
 
 ## Run the tests
 
-Run these commands from the repository root. The offline interface tests use Node.js and have been tested with Node 22.
+Run these commands from the repository root with Python 3.11+ and Node 22. Use a disposable Codex home for any manual write tests.
 
 ```sh
 python3 -B -m unittest discover
@@ -77,7 +78,7 @@ python3 -B .github/scripts/test_appcast.py
 python3 -B -m tests.integration.verify_install
 ```
 
-The next two checks use the local Codex CLI with synthetic profiles and plugins in temporary directories. The second also tests all three inventory tabs in the built app. Omit `--check-ui` to run just the CLI checks.
+The next two checks use the local Codex CLI with synthetic profiles and plugins in temporary directories. The second also exercises the profile tool tabs and catalog in the built app. WebKit confirms group moves and refreshes the catalog using in-memory preferences. Omit `--check-ui` to run just the CLI checks.
 
 ```sh
 python3 -B -m tests.integration.smoke_profiles
