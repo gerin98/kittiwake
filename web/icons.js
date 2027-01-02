@@ -29,6 +29,7 @@ const paths = {
   agents: 'M13 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M2 20v-1a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v1M16 4.4a3.8 3.8 0 0 1 0 7.2M18.5 15.2A4.3 4.3 0 0 1 22 19.5V20',
   sliders: 'M3 5h3m4 0h11M3 12h11m4 0h3M3 19h5m4 0h9M10 5a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M12 19a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
   network: 'M15 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0M8 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0M22 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0M10.5 7.6l-4 7.8M13.5 7.6l4 7.8M8 18h8',
+  plane: 'M21 3q-1.5-1.5-4 1l-4.5 4.5-9-2L2 8l7 4-4 5-3-.3 3 2.3 2.3 3-.3-3 5-4 4 7 1.5-1.5-2-9L20 7q2.5-2.5 1-4Z',
   bot: 'M12 3v4M10 3h4M6 7h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2M2 12v3m20-3v3M9 12v2m6-2v2M10 17h4',
   compass: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M16.5 7.5l-2.8 6.2-6.2 2.8 2.8-6.2z',
   search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
@@ -102,6 +103,8 @@ const glyphs = {
   star:['Star','favorite featured'], heart:['Heart','health favorite care'],
   flag:['Flag','milestone report priority'], target:['Target','goal focus precision']
 }
+const profileGlyphs = {plane:['Airplane','travel trip flights'], network:['Network','complex connections'],
+  persistent:['Infinity','persistent'], ...glyphs}
 const badgeColors = ['slate','blue','sky','teal','green','lime','amber','orange','red','rose','violet','indigo']
 const defaultBadges = {
   code_explorer:{icon:'search',color:'teal'},
@@ -111,8 +114,8 @@ const defaultBadges = {
   test_engineer:{icon:'flask',color:'blue'}
 }
 const defaultBadge = name => Object.hasOwn(defaultBadges,name) ? defaultBadges[name] : {icon:'user',color:'blue'}
-const validBadge = b => typeof b?.icon === 'string' && Object.hasOwn(glyphs,b.icon) && badgeColors.includes(b.color)
-const badgeLabel = b => glyphs[b.icon][0]+' · '+title(b.color)
+const validBadge = (b, choices = glyphs) => typeof b?.icon === 'string' && Object.hasOwn(choices,b.icon) && badgeColors.includes(b.color)
+const badgeLabel = b => profileGlyphs[b.icon][0]+' · '+title(b.color)
 const sameBadge = (a,b) => a.icon === b.icon && a.color === b.color
 let savedBadges = new Map()
 
@@ -159,10 +162,12 @@ function profileSymbol(profile) {
 }
 
 // Keep the outer form mounted while selecting a badge, including partially typed fields.
-function chooseBadge(name, initial, note, button, apply) {
+function chooseBadge(name, initial, note, button, apply, profileDefault = null) {
   const dialog = $('badgePicker')
-  let picked = {...initial}
-  let icons = Object.keys(glyphs)
+  const choices = profileDefault ? profileGlyphs : glyphs
+  let automatic = !initial
+  let picked = {...(initial || profileDefault)}
+  let icons = Object.keys(choices)
   const colorId = key => 'color'+title(key)
   const glyphId = key => 'glyph'+title(key)
   dialog.innerHTML = `<div class="badge-head">
@@ -178,7 +183,7 @@ function chooseBadge(name, initial, note, button, apply) {
       <div>Icon library <span id="glyphCount" class="count"></span></div>
       <input id="iconSearch" type="search" placeholder="Search icons" aria-label="Search icons" autocomplete="off" spellcheck="false">
     </div>
-    <div id="iconGrid" role="group" aria-label="Specialist icons"></div>
+    <div id="iconGrid" role="group" aria-label="${profileDefault ? 'Profile' : 'Specialist'} icons"></div>
     <div class="actions">
       <small>${esc(note)}</small>
       <button id="cancelBadge" type="button">Cancel</button>
@@ -194,20 +199,21 @@ function chooseBadge(name, initial, note, button, apply) {
   }
   function update() {
     $('badgeSample').innerHTML = badgeHTML(picked)
-    $('badgeLabel').textContent = (name ? roleName(name)+' · ' : '')+badgeLabel(picked)
+    $('badgeLabel').textContent = (name ? (profileDefault ? title(name) : roleName(name))+' · ' : '')+badgeLabel(picked)
     $('iconGrid').className = 'tone-'+picked.color
     selection(badgeColors, colorId, picked.color)
     selection(icons, glyphId, picked.icon)
   }
   function bindGrid(keys, id, key, columns, select) {
     const index = keys.indexOf(key)
-    click(id(key), () => { select(key); update() })
+    click(id(key), () => { automatic = false; select(key); update() })
     $(id(key)).onkeydown = event => {
       const offset = {ArrowLeft:-1, ArrowRight:1, ArrowUp:-columns, ArrowDown:columns}[event.key]
       if (!offset) return
       event.preventDefault()
       const next = keys[index + offset]
       if (next) {
+        automatic = false
         select(next)
         update()
         $(id(next)).focus()
@@ -216,10 +222,10 @@ function chooseBadge(name, initial, note, button, apply) {
   }
   function filter(value) {
     const query = value.trim().toLowerCase()
-    icons = Object.keys(glyphs).filter(key => [key,...glyphs[key]].join(' ').toLowerCase().includes(query))
+    icons = Object.keys(choices).filter(key => [key,...choices[key]].join(' ').toLowerCase().includes(query))
     $('glyphCount').textContent = icons.length
     $('iconGrid').innerHTML = icons.map(key => `<button id="${glyphId(key)}" type="button"
-      title="${glyphs[key][0]}" aria-label="${glyphs[key][0]}">${icon(key)}</button>`).join('') ||
+      title="${choices[key][0]}" aria-label="${choices[key][0]}">${icon(key)}</button>`).join('') ||
       '<p role="status">No matching icons. Try “code” or “design”.</p>'
     for (const key of icons) bindGrid(icons,glyphId,key,8,value => picked.icon = value)
     update()
@@ -229,19 +235,22 @@ function chooseBadge(name, initial, note, button, apply) {
   $('iconSearch').onkeydown = e => {
     if (!icons.length || !['Enter','ArrowDown'].includes(e.key)) return
     e.preventDefault()
+    automatic = false
     picked.icon = icons[0]
     update()
     $(glyphId(icons[0])).focus()
   }
   click('resetBadge', () => {
-    picked = {...defaultBadge(name)}
+    automatic = !!profileDefault
+    picked = {...(profileDefault || defaultBadge(name))}
     $('iconSearch').value = ''
     filter('')
   })
   click('cancelBadge', () => dialog.close())
   click('applyBadge', () => {
     dialog.close()
-    if (!sameBadge(picked,initial)) apply(picked)
+    if (profileDefault) apply(automatic ? null : picked)
+    else if (!sameBadge(picked,initial)) apply(picked)
   })
   filter('')
   showNestedDialog(dialog)

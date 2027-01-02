@@ -20,9 +20,9 @@ def cli(home, *args):
     return result.stdout
 
 
-def verify_roles(home, profile, expect_specialist):
+def verify_roles(home, profile, expect_specialist, *flags):
     args = ["-p", profile] if profile else []
-    prompt = cli(home, *args, "debug", "prompt-input")
+    prompt = cli(home, *args, *flags, "debug", "prompt-input")
     loaded = request(home, {"action":"load"})
     selected = next(p for p in loaded["profiles"] if p["name"] == profile)
     roles = {r["name"]:r for r in selected["roles"]}
@@ -67,6 +67,15 @@ def check_removal(source, name):
         assert original == {p:p.read_bytes() for p in home.rglob("*.toml")}
         verify_roles(home, name, True)
         print(name or "global", "specialist removal and undo verified")
+        if name:
+            loaded = request(home, {"action":"load"})
+            renamed = request(home, dict(action="save", revision=loaded["revision"],
+                                         renameProfile={"from":name, "to":"travel"}))
+            verify_roles(home, "travel", True, "--cd", str(home))
+            request(home, dict(action="undo", revision=renamed["revision"]))
+            assert original == {p:p.read_bytes() for p in home.rglob("*.toml")}
+            verify_roles(home, name, True)
+            print(name, "profile rename and undo verified")
 
 
 def check(home, name):
