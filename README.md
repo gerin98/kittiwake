@@ -23,7 +23,7 @@ Save one profile for quick fixes and another for code reviews. Choose a profile 
 </picture>
 
 - [**Profiles**](docs/profiles.md) — Choose models and reasoning effort, preview file changes and undo your last save.
-- [**Specialists**](docs/profiles.md#subagents-and-specialists) — Save reusable roles with their own instructions, models and icons. Enable [automatic delegation](docs/profiles.md#automatic-delegation) to ask Codex to use a specialist when it would help.
+- [**Specialists**](docs/profiles.md#subagents-and-specialists) — Use existing roles or create shared and private specialists with their own instructions, models and icons.
 - [**Context overview**](docs/skills-and-mcps.md#compare-saved-profiles) — Compare MCP servers, skills, plugins and specialists across saved profiles. Show only the differences or check which settings a profile inherits.
 - [**Skills and MCP servers**](docs/skills-and-mcps.md) — Review skill, server and plugin switches together for a profile or for global defaults. Try a [travel profile with just your flight server](docs/skills-and-mcps.md#use-only-the-flight-server-in-a-travel-profile).
 - [**Plugins**](docs/skills-and-mcps.md#manage-installed-plugins) — Turn a plugin on or off for one profile or set the global default. Its individual skill and MCP settings stay intact.
@@ -40,6 +40,8 @@ Optional update checks contact GitHub. Automatic checks are off by default. Kitt
 [**Download the latest DMG for Apple silicon**](https://github.com/gerin98/kittiwake/releases/latest). You’ll need macOS 13+, Python 3.11+ and Codex. Sign in to Codex and open its model picker once.
 
 Open the DMG, drag **Kittiwake** into **Applications** and eject the disk image. The app is ad hoc signed and hasn’t been notarized by Apple. See [first launch and updates](docs/setup.md#first-launch) if macOS blocks it or you already have a copy.
+
+On the first successful launch for each Codex home, Kittiwake adds a short [automatic delegation rule](docs/profiles.md#automatic-delegation) to the global `AGENTS.md` unless it finds existing delegation instructions. Subagents use additional tokens.
 
 Choose **Kittiwake → Check for Updates…** to get the next release. [Automatic checks](docs/setup.md#update-or-uninstall) are optional. For private releases, use the GitHub link in the app and sign in with your browser.
 

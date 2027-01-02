@@ -87,7 +87,11 @@ def read_files(home):
             files[rel] = path.read_bytes()
     instructions = home / delegation.PATH
     if not instructions.is_symlink() and instructions.is_file():
-        files[delegation.PATH] = instructions.read_bytes()
+        try:
+            files[delegation.PATH] = instructions.read_bytes()
+        except OSError:
+            # An unreadable guide must not block editing unrelated settings.
+            pass
     return files
 
 
@@ -437,9 +441,9 @@ def state(files, catalog):
                          catalog=catalog_source,catalogModel=saved_model,catalogEffort=pin,catalogStale=stale,
                          ultraEffort=pin if effort == "ultra" and saved_model==lead else "",
                          defaultModel=agents.get(DEFAULT,""),defaultEffort=agents.get(EFFORT,""),roles=roles))
-    profiles[0]["autoDelegate"] = delegation.enabled(files)
-    if profiles[0]["autoDelegate"]:
-        profiles[0]["delegationStale"] = delegation.section() not in files[delegation.PATH].replace(b"\r\n", b"\n")
+    guide = files.get(delegation.PATH, b"")
+    if delegation.START in guide and delegation.section() not in guide.replace(b"\r\n", b"\n"):
+        profiles[0]["delegationStale"] = True
     return dict(profiles=profiles,models=models,revision=revision(files,catalog),fetched=catalog.get("fetched_at",""),
                 reservedRoles=sorted(RESERVED_ROLES))
 
@@ -480,11 +484,8 @@ def plan(files, current, draft, overwrite, catalog):
           "Specialist list changed. Reload first.")
     # Adding or removing a role must not pin inherited defaults or refresh a catalog.
     role_change = any(r.get("new") is True or r.get("remove") is True for r in draft["roles"])
-    active = draft.get("autoDelegate", base["autoDelegate"])
-    check(type(active) is bool, "Invalid automatic delegation setting.")
-    toggle = not name and active != base["autoDelegate"]
     refreshing = not name and base.get("delegationStale") and draft.get("refreshDelegation")
-    keep_settings = name in existing and (role_change or toggle or refreshing) and all(
+    keep_settings = name in existing and (role_change or refreshing) and all(
         draft.get(k) == original.get(k) for k in ("model","effort","ultraEffort","limit","defaultModel","defaultEffort"))
     changes = {}
     edits = {"model":draft["model"],REASON:draft["effort"]}
@@ -556,12 +557,12 @@ def plan(files, current, draft, overwrite, catalog):
     if not keep_settings and catalog_source == "managed" and not pin:
         changes[ref] = None
     # Replace an older generated list only when the user reviews that change.
-    if toggle or refreshing:
-        changes[delegation.PATH] = delegation.update(files, active)
+    if refreshing:
+        changes[delegation.PATH] = delegation.refresh(files[delegation.PATH])
     return {k:v for k,v in changes.items() if files.get(k)!=v}
 
 
-def write_one(path,before,after):
+def write_one(path,before,after, *, mode=None):
     path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
     check(not path.is_symlink() and (path.read_bytes() if path.exists() else None)==before,
           f"{path.name} changed. Reload to avoid overwriting another edit.")
@@ -573,6 +574,8 @@ def write_one(path,before,after):
     try:
         with handle:
             handle.write(after)
+            if mode is not None:
+                os.fchmod(handle.fileno(), mode)
         # Capture metadata before committing so a failed stat cannot mask a successful save.
         info = tmp.stat()
         if before is None:
@@ -584,9 +587,42 @@ def write_one(path,before,after):
         tmp.unlink(missing_ok=True)
 
 
+def setup_delegation(home, files):
+    """Run under the normal writer lock. Preserve the last user-initiated Undo."""
+    path = home / delegation.PATH
+    override = home / "AGENTS.override.md"
+    before = files.get(delegation.PATH)
+    try:
+        # Don't install a dormant rule beneath a higher-priority global guide.
+        if override.is_symlink() or (override.exists() and (not override.is_file() or override.stat().st_size)):
+            return "skipped"
+        mode = None
+        if path.is_symlink() or path.exists():
+            info = path.lstat()
+            if (before is None or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                    or info.st_uid != os.getuid() or not os.access(path, os.W_OK)):
+                return "skipped"
+            mode = info.st_mode & 0o777
+        after = delegation.initial_update(before or b"")
+        if after is None:
+            return "existing"
+        # A prior version could remove its rule. Recreating it now would
+        # invalidate the file digest and prevent restoring that user's save.
+        backup = home / UNDO
+        if undo_info(backup) and delegation.PATH in json.loads(backup.read_bytes()):
+            return "skipped"
+        write_one(path, before, after, mode=mode)
+    except (ValueError, OSError, TypeError):
+        return "skipped"
+    files[delegation.PATH] = after
+    return "added"
+
+
 def request(home, message):
-    if message["action"] not in ("save", "undo", "clearUndo"):
+    if message["action"] not in ("firstLaunch", "save", "undo", "clearUndo"):
         return process_request(home, message)
+    if message["action"] == "firstLaunch" and not home.is_dir():
+        return process_request(home, {"action":"load"})
     # Coordinate writers across app instances without leaving a lock file in the Codex home.
     folder = os.open(home, os.O_RDONLY | os.O_DIRECTORY)
     try:
@@ -636,6 +672,11 @@ def process_request(home, message):
           "Unexpected model catalog. Refresh the model picker in Codex and try again.")
     backup = home/UNDO
     current = state(files, catalog) | undo_status(undo_info(backup))
+    if action == "firstLaunch":
+        # Validate the home and model cache before making any first-run change.
+        current["delegationSetup"] = setup_delegation(home, files)
+        current["revision"] = revision(files, catalog)
+        return current
     if action=="load":
         return current
     check(message.get("revision")==current["revision"],"Settings changed outside this window. Reload first.")

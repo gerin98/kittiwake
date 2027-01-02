@@ -187,8 +187,9 @@ class FirstInstallTests(unittest.TestCase):
     def test_no_visible_models_does_not_create_settings(self):
         self.cache.write_text(json.dumps({"models": self.models[:1]}))
         before = self.files()
-        with self.assertRaises(ValueError):
-            self.load()
+        for action in ("load", "firstLaunch"):
+            with self.assertRaises(ValueError):
+                request(self.home, {"action":action})
         self.assertEqual(self.files(), before)
 
     def test_missing_or_invalid_cache_gives_recovery_steps_without_creating_files(self):
@@ -198,13 +199,44 @@ class FirstInstallTests(unittest.TestCase):
                 if contents is not None:
                     self.cache.write_text(contents)
                 before = self.files()
-                with self.assertRaisesRegex(ValueError, "model picker"):
-                    self.load()
+                for action in ("load", "firstLaunch"):
+                    with self.assertRaisesRegex(ValueError, "model picker"):
+                        request(self.home, {"action":action})
                 self.assertEqual(self.files(), before)
 
+    def test_first_launch_discovers_existing_specialists_and_tracks_changes_without_config(self):
+        agents = self.home/"agents"
+        agents.mkdir()
+        existing = agents/"custom.toml"
+        existing.write_text('name = "custom"\ndescription = "Find defects."\ndeveloper_instructions = "Read tests."\n')
+        original = self.files()
+        state = request(self.home, {"action":"firstLaunch"})
+        self.assertEqual(state["delegationSetup"], "added")
+        self.assertFalse(state["undo"])
+        guide = self.home/"AGENTS.md"
+        rule = guide.read_bytes()
+        self.assertNotIn(b"custom", rule)
+        self.assertEqual(self.files(), original | {guide:rule})
+        profile, = state["profiles"]
+        role, = profile["roles"]
+        self.assertEqual((role["name"], role["source"]), ("custom", "agents/custom.toml"))
+        role["remove"] = True
+        profile["roles"].append(dict(name="tester", new=True, model="", effort="",
+                                     description="Review tests.", instructions="Find gaps."))
+        message = dict(profile=profile, revision=state["revision"], overwrite=True)
+        preview = request(self.home, dict(message, action="preview"))
+        self.assertCountEqual(preview["files"], ["agents/custom.toml", "agents/tester.toml"])
+        saved = request(self.home, dict(message, action="save"))
+        self.assertEqual([role["name"] for role in self.load()["profiles"][0]["roles"]], ["tester"])
+        self.assertFalse(self.config.exists())
+        self.assertEqual(guide.read_bytes(), rule)
+        request(self.home, dict(action="undo", revision=saved["revision"]))
+        self.assertEqual(self.files(), original | {guide:rule})
+
     def test_first_specialist_needs_no_global_config(self):
+        state = request(self.home, {"action":"firstLaunch"})
+        self.assertEqual(state["delegationSetup"], "added")
         before = self.files()
-        state = self.load()
         role = dict(name="tester", new=True, model="", effort="", description="Review tests.",
                     instructions="Find gaps in coverage.")
         draft = dict(state["profiles"][0], roles=[role])

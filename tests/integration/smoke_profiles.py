@@ -127,18 +127,18 @@ def run(home):
     for config in ("config.toml", "everyday.config.toml"):
         (home/config).write_text(f'model={json.dumps(model["id"])}\n'
                                  f'model_reasoning_effort={json.dumps(model["defaultEffort"])}\n')
+    first = request(home, {"action":"firstLaunch"})
+    assert first["delegationSetup"] == "added"
+    assert [role["name"] for role in first["profiles"][0]["roles"]] == ["code_explorer"]
+    rule = (home/"AGENTS.md").read_bytes()
     check(home, "focus")
     check(home, "")
-    loaded = request(home, {"action":"load"})
-    draft = dict(loaded["profiles"][0], autoDelegate=True)
-    saved = request(home, dict(action="save", profile=draft, revision=loaded["revision"], overwrite=True))
     for args in ([], ["-p", "everyday"]):
         prompt = cli(home, *args, "debug", "prompt-input")
         assert "Automatic specialist delegation" in prompt
         # The native specialist description should appear only in the role definition.
         assert prompt.count("Trace the current code path.") == 1
-    request(home, dict(action="undo", revision=saved["revision"]))
-    assert not (home/"AGENTS.md").exists()
+    assert (home/"AGENTS.md").read_bytes() == rule
 
 
 if __name__ == "__main__":

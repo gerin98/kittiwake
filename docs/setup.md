@@ -27,11 +27,13 @@ Install Xcode Command Line Tools (including Swift) and sign in to a desktop sess
 ./install
 ```
 
-The build generates the icon, compiles for your Mac and signs the app locally. The installer checks the app using temporary sample data, copies it to `~/Applications/Kittiwake.app` and opens it. Use `./install --no-launch` to skip opening the app. Installation leaves your Codex settings unchanged.
+The build generates the icon, compiles for your Mac and signs the app locally. The installer checks the app using temporary sample data, copies it to `~/Applications/Kittiwake.app` and opens it. Use `./install --no-launch` to skip opening the app. The installer and automated checks leave your Codex home unchanged.
 
 ## First launch
 
 The downloaded app is ad hoc signed and hasn’t been notarized by Apple. If macOS blocks it, only proceed if you trust the download. After trying to open it, review [Apple’s guidance](https://support.apple.com/en-us/102445) on **System Settings → Privacy & Security → Open Anyway**.
+
+On the first successful launch for each Codex home, the app checks the global `AGENTS.md` for delegation instructions. If it finds none, it adds a short [specialist delegation rule](profiles.md#automatic-delegation) for all profiles. This setup leaves your undo copy intact. Subagents use additional tokens.
 
 Choose [**New profile**](profiles.md#create-a-profile) to experiment with model and agent settings while keeping your global choices intact. To change the defaults for new sessions, edit **Global defaults**. The app shows saved settings, which may differ from a running session or another client.
 
@@ -81,7 +83,7 @@ The app reads the files below in your Codex home. It also reads `models_cache.js
 | --- | --- |
 | `config.toml` | Global settings and switches for skills, MCP servers and plugins |
 | `<name>.config.toml` | A named profile and its overrides for skills, MCP servers and plugins |
-| `AGENTS.md` | Global instructions, including the optional [automatic delegation section](profiles.md#automatic-delegation). When this file changes, Undo stores the whole previous file. |
+| `AGENTS.md` | Global instructions, including any [automatic delegation rule](profiles.md#automatic-delegation). A confirmed update to an older specialist list saves the entire previous file in Undo. |
 | `agents/` | Shared specialist definitions |
 | `profile-editor-roles/<name>/` | Profile-specific copies of specialist definitions and instructions |
 | `profile-editor-catalogs/` | Model list snapshots for custom Ultra effort overrides |

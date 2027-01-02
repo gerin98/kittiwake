@@ -1,13 +1,11 @@
-"""Manage only the opt-in Kittiwake section of global Codex instructions."""
+"""First-launch setup and reviewed upgrades of Kittiwake's global delegation rule."""
+import re
+
 from backend import EditorError
 
 PATH = "AGENTS.md"
 START = b"<!-- Kittiwake:delegation:start -->"
 END = b"<!-- Kittiwake:delegation:end -->"
-
-
-def enabled(files):
-    return START in files.get(PATH, b"")
 
 
 def section():
@@ -23,14 +21,7 @@ def section():
     ))
 
 
-def update(files, active):
-    original = files.get(PATH, b"")
-    block = section() if active else b""
-    if START not in original and END not in original:
-        if not active:
-            return files.get(PATH)
-        return original + (b"\n\n" if original else b"") + block + b"\n"
-
+def marked_section(original):
     before, _, rest = original.partition(START)
     body, end, after = rest.partition(END)
     if (not end or original.count(START) != 1 or original.count(END) != 1
@@ -38,11 +29,26 @@ def update(files, active):
             or (before and not before.endswith(b"\n"))
             or (after and not after.startswith((b"\n", b"\r\n")))):
         raise EditorError("Check the Kittiwake delegation markers in AGENTS.md before saving.")
-    if active:
-        return before + block + after
-    # Remove the separators added on enable, preserving all surrounding text.
-    newline = b"\r\n" if after.startswith(b"\r\n") else b"\n"
-    after = after.removeprefix(newline)
-    if not after:
-        before = before.removesuffix(newline * 2)
-    return before + after or None
+    return before, after
+
+
+def initial_update(original):
+    """Only append. Existing rules, including instructions against delegation, take priority."""
+    if START in original or END in original:
+        marked_section(original)
+        return None
+    text = original.decode("utf-8")
+    if "\0" in text:
+        raise EditorError("Cannot safely edit AGENTS.md.")
+    # Prefer leaving ambiguous instructions alone to adding a competing policy.
+    if re.search(r"\b(?:delegat(?:e[ds]?|ing|ion)|sub[ _-]?agents?|specialists?|spawn_agent|"
+                 r"(?:spawn|use|assign|other|multiple|parallel|more)\b[^\n.]*\bagents?(?!\.md))\b", text, re.I):
+        return None
+    newline = b"\r\n" if b"\r\n" in original else b"\n"
+    block = section().replace(b"\n", newline)
+    return original + (newline * 2 if original else b"") + block + newline
+
+
+def refresh(original):
+    before, after = marked_section(original)
+    return before + section() + after

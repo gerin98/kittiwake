@@ -273,14 +273,8 @@ function confirmReview(res, {profile:review, destination}) {
   const definitions = additions.map(role => `<details class="definition">
     <summary>${badgeHTML(roleBadge(role))}${esc(role.name)} · ${global ? 'All profiles' : esc(title(review.name))+' only'}</summary>
     <p>${esc(role.description)}</p>${extraSettings(role)}<pre>${esc(role.instructions)}</pre></details>`).join('')
-  if (res.files.includes('AGENTS.md')) {
-    if (review.refreshDelegation) {
-      notes.push('Kittiwake will replace only its marked section. Codex already lists the specialists available in each session.')
-    } else {
-      notes.push(res.delegation
-        ? 'Kittiwake will add a short delegation instruction for all profiles. Subagents use additional tokens.'
-        : 'Kittiwake will remove its delegation section. Other instructions still apply.')
-    }
+  if (res.delegation) {
+    notes.push('Kittiwake will replace only its marked section. Codex already lists the specialists available in each session.')
   } else if (additions.length || removals.length) {
     notes.push('Your AGENTS.md rules stay unchanged.')
   }
@@ -374,6 +368,8 @@ function receive(res) {
   } else {
     choose(restored?.name ?? base?.name ?? '', page)
     if (action === 'undo') notify('Previous settings restored.')
+    if (res.delegationSetup === 'added') notify('Added a specialist delegation rule to AGENTS.md. Subagents use extra tokens.')
+    if (res.delegationSetup === 'skipped') notify('Couldn’t safely add the specialist rule. AGENTS.md is unchanged.')
   }
   if (destination !== null) proceed(destination)
 }
@@ -414,7 +410,6 @@ function duplicate() {
         delete role.source
       }
     }
-    delete p.autoDelegate
     delete p.delegationStale
     p.name = v
     resetInventories()
@@ -437,7 +432,6 @@ function reportDirty() {
 
 function agentCount() {
   const fields = ['model','effort','ultraEffort','defaultModel','defaultEffort','limit']
-  if (!p.name) fields.push('autoDelegate')
   const roles = p.roles.filter((role,i) => JSON.stringify(role) !== JSON.stringify(base.roles[i]))
   return roles.length + fields.filter(key => base[key] !== p[key]).length
 }
@@ -615,7 +609,7 @@ function showAgentHelp(specialists) {
     <h3>Which settings apply?</h3>
     <p>A model or effort set on a specialist overrides the matching subagent default. Choose <b>Use default</b> to follow the usual subagent settings.</p>
     <h3>How do I use one?</h3>
-    <p>Save a role in Global defaults to share it, or add it to just one profile. In a new Codex session, ask for the role by name. Delegation rules in <code>AGENTS.md</code> can also request it.</p>
+    <p>Save a role in Global defaults to share it, or add it to just one profile. New Codex sessions automatically pick up saved changes. Ask for a role by name or let Codex follow the delegation rules in <code>AGENTS.md</code>.</p>
     ${!example ? '<p>For the example below, first create a role named <code>release_auditor</code>.</p>' : ''}` : `
     <p class="description">Your lead agent can hand off a focused task to a subagent. Each helper works in its own thread and reports back. The lead checks the results and puts the answer together.</p>
     <h3>When do they run?</h3>
@@ -894,10 +888,7 @@ function helperControls() {
     </h2>
       <button id="newSpecialist" class="plain" aria-haspopup="dialog" aria-controls="modal">${icon('add')}New specialist</button></div>
     <p class="section-description">Specialists are reusable roles with instructions and optional model and effort settings.</p>
-    ${p.name ? '' : `<label class="delegation"><input id="autoDelegate" type="checkbox" ${p.autoDelegate ? 'checked' : ''}
-      aria-describedby="delegationHint">Ask Codex to use specialists when helpful</label>
-      <p class="hint" id="delegationHint">Adds a short instruction to AGENTS.md for all profiles. Subagents use additional tokens.</p>
-      ${p.delegationStale ? `<p class="hint" id="delegationNotice" ${p.autoDelegate ? '' : 'hidden'}>A shorter delegation instruction is available. <button class="plain" id="refreshDelegation">Review AGENTS.md update</button></p>` : ''}`}
+    ${!p.name && p.delegationStale ? '<p class="hint">A shorter delegation instruction is available. <button class="plain" id="refreshDelegation">Review AGENTS.md update</button></p>' : ''}
     ${list ? '<div class="grid head"><span>Role</span><span>Model</span><span>Reasoning effort</span></div>'+list :
       '<p class="hint">No specialists yet. Choose New specialist to add one.</p>'}
   </section>`
@@ -1069,11 +1060,6 @@ function draw(scrollToTop = false) {
       'Discard and reload', reload)
     else reload()
   })
-  if ($('autoDelegate')) $('autoDelegate').onchange = event => {
-    p.autoDelegate = event.target.checked
-    if ($('delegationNotice')) $('delegationNotice').hidden = !p.autoDelegate
-    syncActions($('limit').getAttribute('aria-invalid') !== 'true')
-  }
   click('save', () => previewProfile(false))
   click('refreshDelegation', () => previewProfile(false, true))
   click('refreshCatalog', () => previewProfile(false))

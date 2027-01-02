@@ -16,15 +16,18 @@ private let editorPath = backendDirectory.appendingPathComponent("editor.py").pa
 
 // A role path or MCP key can exist in multiple Codex homes. Keep the default preference
 // keys stable and give alternate homes separate keys without storing their paths.
-private let homeSuffix: String = {
+private let codexHomePath: String = {
   let environment = ProcessInfo.processInfo.environment
-  let standard = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")
   let configured = environment["CODEX_HOME"] ?? ""
   let fallback = (environment["HOME"] ?? FileManager.default.homeDirectoryForCurrentUser.path) + "/.codex"
   let path = ((configured.isEmpty ? fallback : configured) as NSString).expandingTildeInPath
-  let actual = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
-  if actual == standard.resolvingSymlinksInPath().standardizedFileURL.path { return "" }
-  return "." + Data(SHA256.hash(data: Data(actual.utf8))).base64EncodedString()
+  return URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
+}()
+private let homeID = "." + Data(SHA256.hash(data: Data(codexHomePath.utf8))).base64EncodedString()
+private let delegationSetupKey = "delegationSetup" + homeID
+private let homeSuffix: String = {
+  let standard = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")
+  return codexHomePath == standard.resolvingSymlinksInPath().standardizedFileURL.path ? "" : homeID
 }()
 
 private enum Theme: String {
@@ -277,7 +280,7 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
   }
 
   private var writingSettings: Bool {
-    pending == "save" || pending == "undo" || pending == "clearUndo"
+    pending == "firstLaunch" || pending == "save" || pending == "undo" || pending == "clearUndo"
   }
 
   private func canClose() -> Bool {
@@ -420,10 +423,14 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
       NSPasteboard.general.setString(command, forType: .string)
       return
     }
-    guard pending == nil, let input = try? JSONSerialization.data(withJSONObject: body) else {
-      return
-    }
-    pending = action
+    guard pending == nil, action != "firstLaunch" else { return }
+    // Only a normal app startup can install the rule. Reload and the installer's
+    // read-only WebKit checks must never restore a rule someone removed.
+    let setup = action == "load" && startupTimeout != nil && !checkUI
+      && !UserDefaults.standard.bool(forKey: delegationSetupKey)
+    let request = setup ? ["action": "firstLaunch"] : body
+    guard let input = try? JSONSerialization.data(withJSONObject: request) else { return }
+    pending = setup ? "firstLaunch" : action
     queue.async {
       let response = backend(input, path: editorPath)
       DispatchQueue.main.async {
@@ -694,6 +701,9 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     // Use the actual role file as the identity, including a profile's inherited definitions.
     if let payload = try? JSONSerialization.jsonObject(with: Data(response.utf8)) as? [String: Any],
       let profiles = payload["profiles"] as? [[String: Any]] {
+      if starting && !checkUI && payload["delegationSetup"] is String {
+        UserDefaults.standard.set(true, forKey: delegationSetupKey)
+      }
       profileNames = Set(profiles.compactMap { $0["name"] as? String }.filter { !$0.isEmpty })
       specialistSources = Set(profiles.flatMap { profile in
         (profile["roles"] as? [[String: Any]] ?? []).compactMap { $0["source"] as? String }

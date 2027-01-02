@@ -79,17 +79,21 @@ A **subagent** works on a focused part of a task in its own thread. The lead che
 
 A **specialist** is a reusable role for a subagent. Its description tells Codex when to choose it. Its instructions describe the work and expected result. An explicit model or effort overrides the corresponding subagent default. Choose **Use default** to inherit it. See [OpenAI’s subagent guide](https://learn.chatgpt.com/docs/agent-configuration/subagents?surface=cli).
 
+Kittiwake loads existing specialists automatically. **Global defaults** shares roles across profiles. A private role or override applies only to its named profile. If you edit role files outside Kittiwake, choose **Reload settings** to see the changes. Start a new Codex session to use saved edits.
+
 Click ⓘ beside **Subagent defaults** or **Specialists** for examples based on your current limit and roles. Click an individual role to see its purpose and configuration. **Copy prompt** gives you a request to adapt in Codex. **Done** or **Escape** returns to your draft unchanged.
 
 ### Automatic delegation
 
-In **Global defaults → Agents → Specialists**, turn on **Ask Codex to use specialists when helpful**. Choose **Review agents**, expand **Generated AGENTS.md section** and confirm. Start a new session to use it. Subagents consume additional tokens.
+On the first successful launch for each Codex home, Kittiwake adds a short rule to the global `AGENTS.md`. It preserves existing text and skips the addition if it finds a marked Kittiwake section or signs of your own rules, such as references to delegation, specialists or subagents.
 
-Kittiwake adds a short rule to your Codex home’s `AGENTS.md` for all profiles. Codex uses the specialist descriptions already available in the active session, including private roles and overrides. Keep your own delegation rules outside Kittiwake’s markers. They take precedence.
+Setup also skips linked or unwritable files, a nonempty `AGENTS.override.md` and homes where changing `AGENTS.md` would invalidate the last undo copy.
 
-If an earlier version listed shared specialists in `AGENTS.md`, choose **Review AGENTS.md update** and confirm to replace that list with the short rule. Adding, editing or removing specialists leaves the file alone.
+The rule asks Codex to follow explicit delegation rules first, use a matching specialist from the current session when helpful and keep subagents from delegating further. Adding, editing or removing a specialist leaves `AGENTS.md` unchanged.
 
-To remove Kittiwake’s rule, clear the checkbox and confirm the removal. Your own instructions, specialist roles and Ultra’s proactive delegation still apply. Kittiwake deletes the file if it contains only the generated section. **Undo last save** restores the previous version.
+If an earlier version generated a list of shared specialists, choose **Review AGENTS.md update** in **Global defaults → Agents** to review and replace that list with the short rule.
+
+To opt out, remove the generated block from `AGENTS.md`, including the `<!-- Kittiwake:delegation:start -->` and `<!-- Kittiwake:delegation:end -->` markers. Kittiwake remembers setup for that Codex home in macOS preferences, so it won’t add the block again on this Mac. Your own rules and Ultra’s proactive delegation still apply.
 
 ### Create a specialist
 
