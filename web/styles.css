@@ -471,6 +471,7 @@ dialog .review-file { justify-content: start; margin: 12px 0 0 }
 .group-choice small { font-size: 12px }
 .group-choice .segments { margin-top: 9px; flex-wrap: wrap }
 .group-choice button { min-height: 31px }
+.group-choice button svg, .group-choice .segments button[aria-pressed="true"] { color: var(--badge-ink) }
 .group-choice [role="status"]:not(:empty) { margin-top: 6px; color: var(--purple); font-weight: 550 }
 #groupConfirm { width: 425px }
 #groupTitle { display: block; line-height: 1.3; overflow-wrap: anywhere }
@@ -487,13 +488,20 @@ dialog .review-file { justify-content: start; margin: 12px 0 0 }
 .catalog-tools { margin-bottom: 15px }
 .catalog-tools select { width: 28%; max-width: 212px; text-overflow: ellipsis }
 .catalog-tools input { flex: 1; -webkit-appearance: none }
-.catalog-panes { display: grid; grid-template-columns: 33% minmax(0,1fr); flex: 1; min-height: 0; margin: 0; padding: 0; overflow: hidden }
+.catalog-panes { display: grid; grid-template-columns: max(247px, 33%) minmax(0,1fr); flex: 1; min-height: 0; margin: 0; padding: 0; overflow: hidden }
 #catalogList, #catalogDetails { overflow: auto; min-width: 0; overflow-wrap: anywhere }
 #catalogList { padding: 8px 7px; border-right: 1px solid var(--line) }
 #catalogList button { width: 100%; padding: 10px 9px; gap: 10px; border-radius: 8px; text-align: left; color: var(--ink) }
-#catalogList button > span:last-child, #catalogList small { text-overflow: ellipsis; overflow: hidden }
-#catalogList small { margin-top: 2px; font-size: 11.5px; font-weight: 450 }
+#catalogList button > span:last-child { text-overflow: ellipsis; overflow: hidden }
+.catalog-pill {
+  display: block; width: fit-content; max-width: 100%; padding: 2px 8px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 600; line-height: 1.35; color: var(--badge-ink); background: var(--tray);
+  color: color-mix(in srgb, var(--badge-ink) 85%, var(--ink));
+  background: color-mix(in srgb, var(--badge-ink) 12%, var(--card));
+}
+#catalogList .catalog-pill { margin-top: 4px; text-overflow: ellipsis; overflow: hidden }
 #catalogList button[aria-pressed="true"] { background: var(--tint); color: var(--purple) }
+#catalogList button[aria-pressed="true"] .catalog-pill { box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 25%, transparent) }
 #catalogList button[aria-pressed="true"]::after { content: '›'; margin-left: auto; font-size: 17px }
 #catalogDetails { padding: 23px; -webkit-user-select: text; outline-offset: -3px }
 #catalogDetails h2 { font-size: 19px; margin-bottom: 3px; display: block }
@@ -617,6 +625,7 @@ dialog .review-file { justify-content: start; margin: 12px 0 0 }
   .preview { height: 86px }
 }
 @media(prefers-contrast: more) {
+  .catalog-pill { color: var(--ink); border: 1px solid var(--badge-ink) }
   :root { --muted: var(--ink); --text: var(--ink); --border: currentColor; --line: currentColor }
   .segments button[aria-pressed="true"] { outline: 1px solid var(--purple) }
 }

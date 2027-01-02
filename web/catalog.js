@@ -8,6 +8,15 @@ function catalogSource(kind, item) {
   return kind === 'mcps' ? mcpSources[item.category] : sources[item.category]?.name
 }
 
+const catalogTones = {
+  personal:'teal', plugins:'violet', builtin:'blue', other:'slate',
+  marketplace:'violet', included:'blue', custom:'orange', installed:'indigo'
+}
+
+function catalogPill(category, label) {
+  return `<span class="catalog-pill tone-${catalogTones[category] || 'slate'}">${esc(label)}</span>`
+}
+
 function catalogLocations(kind, item) {
   if (kind === 'skills' && item.category === 'personal' && item.path) {
     return [{label:'Skill file', path:item.path}]
@@ -170,7 +179,8 @@ const catalog = {
       const item = items[i]
       return `<button class="plain" id="catalogItem${i}" aria-pressed="${i === active}"
           title="${esc(identity(kind,item)+' · '+catalogSource(kind,item))}">
-        ${overviewBadge(kind,item)}<span>${esc(item.title || item.name)}<small>${esc(catalogSource(kind,item))}</small></span>
+        ${overviewBadge(kind,item,catalogTones[item.category])}<span>${esc(item.title || item.name)}
+          ${catalogPill(item.category, catalogSource(kind,item))}</span>
       </button>`
     }).join('') || `<p class="skill-empty">${empty}</p>`
     for (const [position,i] of visible.entries()) {
@@ -207,16 +217,18 @@ const catalog = {
       this.lists.get('plugins').items.find(p => identity('plugins',p) === pluginName(item))
     const owner = plugin ? identity('plugins', plugin) : pluginName(item)
     const fields = []
-    const add = (key, value) => {
-      if (value) fields.push(`<dt>${key}</dt><dd>${esc(value)}</dd>`)
+    const add = (key, value, category) => {
+      if (value) fields.push(`<dt>${key}</dt><dd>${category ? catalogPill(category, value) : esc(value)}</dd>`)
     }
     if (kind !== 'plugins') {
+      const group = inventory.groupFor(item)
+      const sameGroup = !this.editing && kind === 'skills' && !item.plugin && item.category === group
       if (plugin) fields.push(`<dt>Provided by</dt><dd><button class="plain" id="catalogParent">${icon('plugin')}${esc(plugin.title || plugin.name)} ›</button></dd>`)
-      else add('Source', catalogSource(kind,item))
-      if (!this.editing) add('Group', inventory.groups[inventory.groupFor(item)]?.name)
+      else add(sameGroup ? 'Source & group' : 'Source', catalogSource(kind,item), item.category)
+      if (!this.editing && !sameGroup) add('Group', inventory.groups[group]?.name, group)
     }
-    add('Marketplace', plugin?.marketplace || item.pluginMarketplace)
-    if (plugin?.included || item.included) add('Distribution', 'Included with Codex')
+    add('Marketplace', plugin?.marketplace || item.pluginMarketplace, kind === 'plugins' && !item.included ? 'marketplace' : null)
+    if (plugin?.included || item.included) add('Distribution', 'Included with Codex', 'included')
     add('Developer', plugin?.developer)
     add(kind === 'plugins' ? 'Installed version' : 'Plugin version', plugin?.version)
     if (kind === 'mcps') {
@@ -239,7 +251,7 @@ const catalog = {
     const locations = catalogLocations(kind,item)
     const locId = i => kind === 'skills' ? 'Skill'+i : 'McpDetail'+i
     const description = item.description || item.short
-    $('catalogDetails').innerHTML = `<div class="guide-heading">${overviewBadge(kind,item)}
+    $('catalogDetails').innerHTML = `<div class="guide-heading">${overviewBadge(kind,item,catalogTones[item.category])}
         <div><h2>${esc(item.title || item.name)}</h2><code>${esc(identity(kind,item))}</code></div>
       </div>
       ${this.editing ? this.groupChoice(inventory, item) : ''}
@@ -291,7 +303,7 @@ const catalog = {
       <div class="segments" role="group" aria-label="${label} group">
         ${Object.entries(inventory.groups).map(([key, group]) =>
           `<button id="${inventory.prefix}Group${key}" aria-pressed="${key === inventory.groupFor(item)}"
-            aria-haspopup="dialog" title="${group.hint || group.name}"
+            class="tone-${catalogTones[key]}" aria-haspopup="dialog" title="${group.hint || group.name}"
             ${enabled ? '' : 'disabled'}>${icon(group.icon)}${group.name}</button>`).join('')}
       </div>
       <small id="${inventory.prefix}Status" role="status"></small>

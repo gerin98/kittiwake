@@ -24,12 +24,12 @@ const serverBadges = new Map([
   ['postgres',['database','blue']], ['redshift',['database','orange']], ['slack',['chat','violet']]
 ])
 
-function overviewBadge(kind, item) {
+function overviewBadge(kind, item, tone) {
   if (kind === 'roles') return badgeHTML(roleBadge(item))
-  if (kind === 'plugins') return badgeHTML({icon:'plugin', color:'blue'})
-  if (kind === 'skills') return badgeHTML({icon:sources[item.category]?.icon || 'library', color:'teal'})
+  if (kind === 'plugins') return badgeHTML({icon:'plugin', color:tone || 'blue'})
+  if (kind === 'skills') return badgeHTML({icon:sources[item.category]?.icon || 'library', color:tone || 'teal'})
   const [icon, color] = serverBadges.get(item.name) || ['server','indigo']
-  return badgeHTML({icon, color})
+  return badgeHTML({icon, color:tone || color})
 }
 
 function overviewValue(kind, item) {
