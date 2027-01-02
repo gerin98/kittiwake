@@ -672,12 +672,25 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         if (profile && kinds.includes('mcps')) {
           get('overviewNav').click();
           await ready(get('overview'));
-          if (!get('overviewScope').value || get('overviewCompare').value !== '') fail('Overview scope');
+          const picker = get('overviewCompare');
+          const columns = () => get('overviewHead').querySelectorAll('th').length;
+          if (!get('overviewScope').value || !picker.hidden || !get('overviewFilter').hidden
+            || columns() !== 3) fail('Single profile overview');
+          get('overviewCompareToggle').click();
+          if (!picker.offsetWidth || !picker.selectedOptions[0]?.disabled || columns() !== 3)
+            fail('Choose a comparison profile');
+          picker.value = '';
+          picker.dispatchEvent(new Event('change'));
+          if (get('overviewFilter').hidden || columns() !== 4) fail('Compare with global defaults');
           for (const name of ['Mcps','Skills','Plugins','Roles']) {
             get('overview'+name).click();
             if (!get('overviewWarning').hidden || !get('overview'+name).querySelector('b')
               || !fits(get('overview'))) fail('Overview '+name);
           }
+          get('overviewDifferences').click();
+          get('overviewCompareToggle').click();
+          if (!picker.hidden || get('overviewDifferences').checked || columns() !== 3)
+            fail('Exit profile comparison');
           get('currentNav').click();
         }
         get('agentsTab').click();

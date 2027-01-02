@@ -2,7 +2,7 @@
 
 # Skills, MCP servers and plugins
 
-Choose a profile in the sidebar to [change its tools](#turn-tools-on-or-off). To look up a tool’s source or files, use the [Tool catalog](#browse-the-tool-catalog). To check which tools two profiles have in common, open [Context overview](#compare-saved-profiles).
+Choose a profile in the sidebar to [change its tools](#turn-tools-on-or-off). To look up a tool’s source or files, use the [Tool catalog](#browse-the-tool-catalog). To review one profile’s settings or compare two profiles, open [Context overview](#compare-saved-profiles).
 
 ## Turn tools on or off
 
@@ -41,11 +41,13 @@ Select the same profile in the sidebar to return to your tab, search and filters
 
 ## Compare saved profiles
 
-Open **Context overview** in the sidebar. Choose a **Profile**, then use **Compare with** to select another saved profile or **Global defaults**. Click **MCP servers**, **Skills**, **Plugins** or **Specialists** to see the details side by side.
+Open **Context overview** in the sidebar to see the current profile’s saved settings. If you’re creating a new profile, the overview opens on **Global defaults**. Use **Profile** to switch profiles. Select **MCP servers**, **Skills**, **Plugins** or **Specialists** to browse or search the list.
 
-Choose **Differences only** to narrow the list. For tools, **Off** means the switch is disabled. **Unavailable** means the tool is missing from that profile’s list. If both switches match, clear the filter and check **Setting source** to see whether the selected profile overrides the global setting.
+Turn on **Compare** and choose another saved profile or **Global defaults** to see the settings side by side. Select **Differences only** to narrow the list. Turn off **Compare** to return to one profile.
 
-The overview is read-only. It compares saved settings. Choosing either side leaves your editing target and pending edits intact. The counts don’t measure token usage.
+For tools, **Off** means the switch is disabled. **Unavailable** means the tool is missing from that profile’s list. If both switches match, clear the filter and check **Setting source** to see whether the selected profile overrides the global setting.
+
+The overview is read-only. Choosing a profile here leaves your editing target and pending edits intact. The counts don’t measure token usage.
 
 ## Move a tool to another group
 
