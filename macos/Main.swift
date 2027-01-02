@@ -55,6 +55,11 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
   private let skillGroupNames: Set<String> = ["personal", "plugins", "builtin", "other"]
   private var serverFiles = [String: Set<String>]()
   private var specialistSources = Set<String>()
+  private var profileNames = Set<String>()
+  private var profileOptions: [String: [String: String]] {
+    get { UserDefaults.standard.dictionary(forKey: "profileOptions" + homeSuffix) as? [String: [String: String]] ?? [:] }
+    set { UserDefaults.standard.set(newValue, forKey: "profileOptions" + homeSuffix) }
+  }
   private var roleBadges: [String: [String: String]] {
     get {
       (UserDefaults.standard.dictionary(forKey: "roleBadges" + homeSuffix) ?? [:]).compactMapValues {
@@ -323,6 +328,18 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     if checkUI && action != "load" { return fail("Unexpected action during the read-only check.") }
     if action == "subagentGuide" {
       NSWorkspace.shared.open(URL(string: "https://learn.chatgpt.com/docs/agent-configuration/subagents?surface=cli")!)
+      return
+    }
+    if action == "profileOptions" {
+      guard let name = body["name"] as? String, profileNames.contains(name),
+        let options = body["options"] as? [String: String],
+        Set(options.keys).isSubset(of: ["icon", "color", "flags"]),
+        options["flags"].map({ $0.utf16.count <= 1024 && $0.rangeOfCharacter(from: .controlCharacters) == nil }) ?? true,
+        [options["icon"], options["color"]].compactMap({ $0 }).allSatisfy({
+          $0.range(of: "^[a-z]{1,24}$", options: .regularExpression) != nil
+        })
+      else { return }
+      profileOptions[name] = options.isEmpty ? nil : options
       return
     }
     if action == "roleBadge" {
@@ -605,15 +622,20 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     // Use the actual role file as the identity, including a profile's inherited definitions.
     if let payload = try? JSONSerialization.jsonObject(with: Data(response.utf8)) as? [String: Any],
       let profiles = payload["profiles"] as? [[String: Any]] {
+      profileNames = Set(profiles.compactMap { $0["name"] as? String }.filter { !$0.isEmpty })
       specialistSources = Set(profiles.flatMap { profile in
         (profile["roles"] as? [[String: Any]] ?? []).compactMap { $0["source"] as? String }
       })
     }
     let badges = roleBadges.filter { specialistSources.contains($0.key) }
+    let options = profileOptions.filter { profileNames.contains($0.key) }
     let script = """
       const data = JSON.parse(response);
       if (starting && data.error) return {error:data.error};
-      if (data.profiles) window.loadBadges(badges);
+      if (data.profiles) {
+        window.loadBadges(badges);
+        window.loadProfileOptions(options);
+      }
       window.receive(data);
       if (!starting) return null;
       const visible = element => element && element.offsetWidth > 0 && element.offsetHeight > 0;
@@ -635,11 +657,27 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         const get = id => document.getElementById(id);
         const chosenTheme = () => document.querySelector('[data-theme][aria-pressed="true"]')?.dataset.theme;
         const selected = window.initialTheme;
-        if (get('deleteProfile')) return {error:"Global defaults must not be deletable."};
+        if (get('deleteProfile') || get('editProfile')) return {error:"Global defaults cannot be renamed or deleted."};
         if (data.profiles.length > 1) {
           document.querySelector('nav [data-index="1"]').click();
           if (!visible(get('deleteProfile'))) return {error:"Missing profile deletion control."};
           const name = data.profiles[1].name;
+          get('editProfile').click();
+          if (!visible(get('profileForm')) || get('profileName').value !== name)
+            return {error:"Missing profile editor."};
+          get('profileFlags').value = '--cd ~/Trips';
+          get('profileFlags').dispatchEvent(new Event('input'));
+          get('profileName').value = 'Engineering';
+          get('profileName').dispatchEvent(new Event('input'));
+          if (get('profileCommand').textContent !== 'codex -p engineering --cd ~/Trips')
+            return {error:"Launch command did not follow the profile name."};
+          get('profileIcon').click();
+          get('glyphPlane').click();
+          get('colorSky').click();
+          get('applyBadge').click();
+          if (!get('profileIcon').textContent.includes('Airplane · Sky'))
+            return {error:"Profile icon selection failed."};
+          get('cancelProfile').click();
           window.confirmProfileDeletion(name, [name + '.config.toml']);
           if (!get('modal').open || get('go').textContent !== 'Delete profile'
             || !get('modal').textContent.includes(name + '.config.toml') || document.activeElement !== get('cancel'))
@@ -763,7 +801,7 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
       """
     web.callAsyncJavaScript(
       script, arguments: ["response": response, "starting": starting, "testing": checkUI,
-                          "checkProfileTools": checkProfileTools, "badges": badges], in: nil,
+                          "checkProfileTools": checkProfileTools, "badges": badges, "options": options], in: nil,
       in: .page
     ) { result in
       guard self.view === web else { return }

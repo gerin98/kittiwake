@@ -10,7 +10,6 @@ const title = n => n ? n[0].toUpperCase()+n.slice(1) : 'Global defaults'
 const effort = e => e === 'xhigh' ? 'Extra high' : title(e)
 const model = m => m.replace(/^gpt-([\d.]+)(?:-(.+))?$/, (_, ver, name) => 'GPT-'+ver+(name ? ' '+title(name) : ''))
 const roleName = n => n === 'ci_investigator' ? 'CI investigator' : title(n.replaceAll('_',' '))
-const command = n => n ? 'codex -p '+n : 'codex'
 const models = () => state.models.map(m => m.id)
 const definition = id => state.models.find(m => m.id === id)
 const levels = id => definition(id)?.efforts || []
@@ -60,12 +59,13 @@ function request(action, other = {}) {
   pending = action
   pendingLibrary = other.library || ''
   pendingDelete = other.deleteProfile || ''
+  pendingRename = other.renameProfile || null
   working = true
   $('app').inert = true
   if (other.profile) {
-    // The icon is a local display preference and never belongs in a Codex role definition.
-    const roles = other.profile.roles.map(({badge, ...settings}) => settings)
-    other = {...other,profile:{...other.profile,roles}}
+    // Keep local launch flags and icons out of Codex configuration.
+    const {options, roles, ...profile} = other.profile
+    other = {...other,profile:{...profile,roles:roles.map(({badge, ...settings}) => settings)}}
   }
   send({action, revision: state?.revision ?? null, ...other})
 }
@@ -240,11 +240,13 @@ function receive(res) {
   working = false
   $('app').inert = false
   if (res.error) {
+    if (pendingRename) reportDirty()
     popup('Couldn’t finish', '<p>'+esc(res.error)+'</p>', state ? 'Close' : 'Retry', state ? null : () => request('load'))
     return
   }
   if (pending === 'preview') {
-    if (pendingDelete) confirmProfileDeletion(pendingDelete, res.removed)
+    if (pendingRename) confirmRename(res)
+    else if (pendingDelete) confirmProfileDeletion(pendingDelete, res.removed)
     else confirmReview(res)
     return
   }
@@ -261,7 +263,12 @@ function receive(res) {
     const restored = res.profiles.find(profile => profile.name && !installed(profile.name))
     if (restored) target = restored.name
   }
+  const installing = pending === 'save' && !pendingDelete && !pendingLibrary && !pendingRename && !installed(review.name)
   state = res
+  if (pending === 'save' && pendingRename) {
+    finishRename()
+    return
+  }
   if (pending === 'save' && pendingDelete) {
     lastLibrarySave = ''
     target = ''
@@ -281,6 +288,7 @@ function receive(res) {
     return
   }
   if (pending === 'save') {
+    if (installing) saveProfileOptions(review.name, review.options || {})
     commitDraftBadges(review, res)
     if (review.tools) {
       for (const list of toolLists) {
@@ -327,13 +335,7 @@ function duplicate() {
       return
     }
     if (fresh) {
-      for (const list of toolLists) {
-        const switches = list.drafts.get(p.name)
-        list.drafts.delete(p.name)
-        if (switches) list.drafts.set(v, switches)
-      }
-      p.name = v
-      setToolScope(v)
+      renameDraft(v, optionsForName(p.name))
       page = 'editor'
       draw(true)
       return
@@ -391,9 +393,8 @@ function sidebar(fresh) {
   const nav = entries.map((r, i) => {
     const current = r.name === p.name
     const selected = current ? p : r
-    const symbol = profileSymbol(selected)
     return `<button data-index="${i}" ${current ? 'id="currentNav"' : ''}>
-      ${icon(symbol)}<span>${esc(title(r.name))}</span>
+      ${profileIcon(selected)}<span>${esc(title(r.name))}</span>
       ${current ? '<b id="draftMark" aria-label="Unsaved changes">•</b>' : ''}
     </button>`
   }).join('')
@@ -414,7 +415,9 @@ function header(fresh) {
   const help = p.name ? 'Use this command to start a new CLI session with this profile.' :
     'Global defaults apply to new sessions. Named profiles can override them.'
   return `<header class="row">
-    <div><h1>${esc(title(p.name))}</h1>
+    <div class="profile-heading"><div class="actions"><h1>${esc(title(p.name))}</h1>
+      ${p.name ? `<button id="editProfile" class="plain" title="Edit profile" aria-label="Edit profile" aria-haspopup="dialog">${icon('edit')}</button>` : ''}
+      </div>
       <div class="actions">
         <span class="cmd" title="${help}">${esc(command(p.name))}</span>
         <button class="plain" id="copy" title="Copy launch command" aria-label="Copy launch command">${icon('copy')}</button>
@@ -962,6 +965,7 @@ function draw(scrollToTop = false) {
     '<p>You won’t be able to undo your last save. Your settings and unsaved drafts will stay as they are. The next save will create a new undo copy.</p>',
     'Delete undo copy', () => request('clearUndo', {undoVersion: state.undoVersion})))
   click('new', duplicate)
+  click('editProfile', () => editProfile())
   click('deleteProfile', () => request('preview', {deleteProfile:p.name}))
   click('newSpecialist', () => specialistForm())
   click('aboutSubagents', () => showAgentHelp(false))

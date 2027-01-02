@@ -95,4 +95,6 @@ The app runs a local Python interpreter and queries the installed Codex CLI for 
 
 Keep your Codex home outside the checkout. Exclude real configuration, credentials, caches, undo files and built apps from commits. Follow the [reporting guide](../SECURITY.md) before sharing a bug report.
 
-Appearance, specialist icons and confirmed group choices live in macOS preferences. Each Codex home has its own icons and groups. The installer records the checkout path in `~/Library/Application Support/Kittiwake/Source.txt` for [Show Source in Finder](development.md#find-the-source).
+Kittiwake saves appearance, profile and specialist icons, launch flags and group choices in macOS preferences. Each Codex home has its own icons, flags and groups. The app appends [launch flags](profiles.md#edit-profile-details) to `codex -p <name>` and copies the full command without running it. Keep credentials and other secrets out of the flags.
+
+The installer records the checkout path in `~/Library/Application Support/Kittiwake/Source.txt` for [Show Source in Finder](development.md#find-the-source).

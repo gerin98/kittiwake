@@ -277,6 +277,54 @@ def delete_profile(files, current, name):
     return changes
 
 
+def rename_profile(home, files, current, rename):
+    """Move just the files owned by this profile, preserving its raw settings."""
+    check(isinstance(rename, dict) and set(rename) == {"from", "to"}, "Invalid profile rename.")
+    old, new = rename["from"], rename["to"]
+    check(isinstance(new, str) and 0 < len(new) <= 64 and IDENT.fullmatch(new),
+          "Use up to 64 letters, digits, underscores or hyphens for the new profile name.")
+    removals = delete_profile(files, current, old)
+    data = files[filename(old)]
+    # An external reference must not become a managed file just because the
+    # profile acquired the name embedded in its path.
+    cfg = doc(data)
+    agents = doc(files.get("config.toml", b"")).get("agents", {}) | cfg.get("agents", {})
+    for key, settings in agents.items():
+        if IDENT.fullmatch(key) and isinstance(settings, dict):
+            check(settings.get("config_file") != special_path(new, key),
+                  f"The new name would take ownership of the external specialist {key}. Choose another name.")
+    check(cfg.get(CATALOG) != catalog_path(new),
+          "The new name would take ownership of an external model catalog. Choose another name.")
+    changes = {}
+    for source in removals:
+        if source == filename(old):
+            continue
+        if source == catalog_path(old):
+            # Keep the exact model list, even if the global cache has since changed.
+            slug, effort = read_pin(files[source], old)
+            destination = catalog_path(new)
+            changes[destination] = snapshot(json.loads(files[source])["models"], new, slug, effort)
+            data = patch(data, "", {CATALOG:destination})
+        else:
+            key = ROLE_PATH.fullmatch(source).group(2)
+            destination = special_path(new, key)
+            changes[destination] = files[source]
+            data = patch(data, "agents."+key, {"config_file":destination})
+    changes[filename(new)] = data
+    existing = {path.casefold() for path in files}
+    for path in changes:
+        check(path.casefold() not in existing and not (home/path).exists() and not (home/path).is_symlink(),
+              f"{path} already exists. Choose another profile name.")
+        check(all(not (home/parent).is_symlink() for parent in Path(path).parents),
+              "Cannot safely edit a symlinked profile folder.")
+    # Publish the new profile after its dependencies. Detach the old one first
+    # on removal so both the forward transaction and Undo have valid references.
+    changes.update(removals)
+    # Catch existing references to the new name that would immediately block Undo.
+    check_references(home, files | changes, {path: files.get(path) for path in changes})
+    return changes
+
+
 def check_references(home, files, changes):
     effective = files | changes
     configs = {k:doc(v) for k,v in effective.items() if k != delegation.PATH and "/" not in k and v is not None}
@@ -289,6 +337,7 @@ def check_references(home, files, changes):
         deleting_profile = changes[rel] is None and PROFILE_PATH.fullmatch(rel)
         if deleting_profile:
             name = rel.removesuffix(".config.toml")
+            protect_shared(home, rel, rel, configs)
             for config, cfg in configs.items():
                 selected = cfg.get("profile")
                 check(not isinstance(selected, str) or selected.casefold() != name.casefold(),
@@ -600,7 +649,11 @@ def process_request(home, message):
         journal = None
     else:
         check(action in ("save","preview"),"Unknown action.")
-        if "deleteProfile" in message:
+        if "renameProfile" in message:
+            check(not {"profile", "library", "changes", "deleteProfile", "scope"} & message.keys(),
+                  "Review a profile rename separately.")
+            changes = rename_profile(home, files, current, message["renameProfile"])
+        elif "deleteProfile" in message:
             check("profile" not in message and "library" not in message and "changes" not in message,
                   "Review profile deletion separately.")
             changes = delete_profile(files, current, message["deleteProfile"])

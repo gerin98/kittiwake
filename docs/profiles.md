@@ -4,7 +4,7 @@
 
 A named profile lets you choose models, reasoning modes, specialists, skills and MCP servers while keeping your global defaults intact. Select the profile in the sidebar to see its settings and copy its launch command.
 
-[Create a profile](#create-a-profile) · [Delete a profile](#delete-a-profile) · [Modes](#modes-and-appearance) · [Specialists](#subagents-and-specialists) · [Undo](#reload-discard-and-undo)
+[Create a profile](#create-a-profile) · [Edit profile details](#edit-profile-details) · [Delete a profile](#delete-a-profile) · [Modes](#modes-and-appearance) · [Specialists](#subagents-and-specialists) · [Undo](#reload-discard-and-undo)
 
 ## Create a profile
 
@@ -29,6 +29,18 @@ If the CLI warns that `--profile` requires embedded mode, the profile still load
 For a saved profile, review and save tool switches separately on **Skills** and **MCPs**. A dot in the sidebar marks each page with pending switches.
 
 Choose **Use as default** on a saved profile to apply its model choices without a CLI flag. Review the changes to the global model, subagent defaults and shared specialists. Other profiles can inherit these changes. Private specialists and tool overrides stay with their profile.
+
+## Edit profile details
+
+Select a named profile and click the pencil in its header to open **Edit profile**.
+
+- **Profile name** keeps its saved capitalization. Kittiwake displays and copies the name in lowercase in the launch command, so `Engineering` becomes `codex -p engineering`. Flags and paths keep their original capitalization. On a case-sensitive volume, use the exact saved name in Terminal.
+- In **Launch flags**, enter any extra options. For a profile named `travel`, type `--cd ~/trips` and the **Launch command** preview updates to `codex -p travel --cd ~/trips`. Choose **Clear flags** to return to `codex -p travel`. Kittiwake copies the full command without running it. Keep secrets out of the flags.
+- **Sidebar icon** lets you pick an icon and color. Choose **Reset** to follow the profile name and mode automatically, then **Use icon**.
+
+Choose **Save changes** to store the flags and icon on this Mac. For a new profile, choose **Update draft**. Kittiwake saves the details when you choose **Install profile**.
+
+If you changed a saved profile’s name, choose **Review rename**, check the file list and choose **Rename profile**. Kittiwake moves the profile configuration, registered private specialists and any managed model catalog. Pending edits stay open. [Undo last save](#reload-discard-and-undo) restores the old name and files before your next save.
 
 ## Delete a profile
 

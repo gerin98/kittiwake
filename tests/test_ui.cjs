@@ -22,7 +22,7 @@ const call = message => {
   assert(!response.includes('private-example-value'), 'Private configuration reached the editor')
   return JSON.parse(response)
 }
-const ui = ['icons.js','skills.js','app.js'].map(file=>readFileSync(join(root,'web',file),'utf8')).join('\n')
+const ui = ['icons.js','profile.js','skills.js','app.js'].map(file=>readFileSync(join(root,'web',file),'utf8')).join('\n')
 const messages = [], els = {}, attr = {}
 const props = () => ({
   setAttribute(k, v) { this[k]=v },
@@ -60,7 +60,7 @@ const window = {
   webkit:{messageHandlers:{profiles:{postMessage:m => messages.push(structuredClone(m))}}}
 }
 const api = Function('document','window','setTimeout','clearTimeout',ui+
-  '\nreturn {receive, receiveSkills, receiveMcps, receivePlugins, showSettings, get:()=>p, theme:()=>theme, roleBadge, loadBadges, profileSymbol, glyphs, paths, badgeColors}')(document,window,()=>{},()=>{})
+  '\nreturn {receive, receiveSkills, receiveMcps, receivePlugins, showSettings, get:()=>p, theme:()=>theme, roleBadge, loadBadges, loadProfileOptions, profileSymbol, glyphs, paths, badgeColors}')(document,window,()=>{},()=>{})
 const group = (key,value) => attr[key].find(e => e.dataset[key]===value).onclick()
 const current = () => document.documentElement.dataset.appearance
 function assertHeader(dirty, named) {
@@ -100,6 +100,7 @@ assert.match(els.app.text,/Global defaults/)
 assert.match(els.app.text,/Code explorer/)
 assert.equal(els.settings.hidden,true)
 assert.equal(els.deleteProfile,undefined)
+assert.equal(els.editProfile,undefined)
 assertHeader(false,false)
 // Delegation uses the normal review and Undo workflow.
 {
@@ -1381,6 +1382,169 @@ function removeAndUndo(name, expected, restored, summary) {
   assert(existsSync(join(home,restored)))
 }
 selectProfile('everyday')
+// Appearance and copied launch text are local. Renaming the Codex profile is
+// reviewed separately and must carry pending edits and private role icons.
+{
+  const submit = () => els.profileForm.onsubmit({preventDefault(){}})
+  const options = () => messages.filter(m => m.action === 'profileOptions')
+  const start = options().length
+  const config = join(home,'everyday.config.toml')
+  const original = readFileSync(config)
+  const flags = '--no-daemon --cd "<sample> & work"'
+  const launch = 'codex -p everyday '+flags
+  const badge = {icon:'plane',color:'sky'}
+  function pickPlane() {
+    els.profileIcon.onclick()
+    els.iconSearch.oninput({target:{value:'travel'}})
+    assert.match(els.iconGrid.text,/glyphPlane/)
+    els.glyphPlane.onclick()
+    els.colorSky.onclick()
+    els.applyBadge.onclick()
+  }
+  els.editProfile.onclick()
+  assert.equal(els.profileName.value,'everyday')
+  assert.equal(els.profileCommand.textContent,'codex -p everyday')
+  els.profileIcon.onclick()
+  els.glyphSun.onclick()
+  els.applyBadge.onclick()
+  els.profileName.value='holiday'
+  els.profileName.oninput()
+  assert.match(els.profileIcon.text,/Sun · Violet/)
+  pickPlane()
+  els.cancelProfile.onclick()
+  assert.equal(options().length,start)
+  els.editProfile.onclick()
+  for (const name of ['','../trip','Mobile','Everyday']) {
+    els.profileName.value=name
+    submit()
+    assert.equal(els.modal.open,true)
+    assert.equal(els.profileError.hidden,false)
+  }
+  els.profileName.value='everyday'
+  els.profileFlags.value='cmd\nsecond command'
+  submit()
+  assert.match(els.profileError.textContent,/single line/)
+  for (const invalid of ['codex -p other', '-p other', '--cd ~/Trips --profile=other', '--profile other', '--cd ~/Tri\u200bps']) {
+    els.profileFlags.value=invalid
+    submit()
+    assert.equal(els.profileError.hidden,false)
+    assert.equal(els.modal.open,true)
+  }
+  els.profileFlags.value=flags
+  els.profileFlags.oninput()
+  assert.equal(els.profileCommand.textContent,launch)
+  pickPlane()
+  submit()
+  assertHeader(false,true)
+  assert.deepEqual(options().at(-1),{action:'profileOptions',name:'everyday',options:{...badge,flags}})
+  assert.deepEqual(readFileSync(config),original)
+  assert.match(els.app.text,/&lt;sample&gt; &amp; work/)
+  assert(els.app.text.includes(api.paths.plane))
+  els.copy.onclick()
+  assert.deepEqual(messages.at(-1),{action:'copy',text:launch})
+  els.editProfile.onclick()
+  els.profileName.value='taken'
+  els.profileName.oninput()
+  submit()
+  api.receive({error:'Already in use'})
+  assert.deepEqual(messages.at(-1),{action:'dirty', value:false})
+  els.go.onclick()
+  assert.equal(api.get().name,'everyday')
+  els.plus.onclick()
+  const limit = api.get().limit
+  els.mcpsNav.onclick()
+  api.receiveMcps({mcps:structuredClone(servers)})
+  els.mcpSwitch0.onclick()
+  els.mcpsBack.onclick()
+  function rename() {
+    els.editProfile.onclick()
+    els.profileName.value='travel'
+    els.profileName.oninput()
+    assert.equal(els.profileCommand.textContent,launch.replace('everyday','travel'))
+    submit()
+    const msg = messages.at(-1)
+    assert.deepEqual(msg.renameProfile,{from:'everyday',to:'travel'})
+    assert.equal(msg.action,'preview')
+    assert(!JSON.stringify(msg).includes('sample'))
+    api.receive(call(msg))
+    assert.match(els.modal.text,/Rename Everyday to Travel/)
+    assert.match(els.modal.text,/Write travel.config.toml/)
+    assert.match(els.modal.text,/Remove everyday.config.toml/)
+    assert.deepEqual(readFileSync(config),original)
+  }
+  rename()
+  els.cancel.onclick()
+  assert.equal(api.get().name,'everyday')
+  assert.equal(options().length,start+1)
+  rename()
+  els.go.onclick()
+  const result = call(messages.at(-1))
+  api.loadBadges({})
+  api.loadProfileOptions({})
+  api.receive(result)
+  assert.equal(api.get().name,'travel')
+  assert.equal(api.get().limit,limit)
+  assert.deepEqual(api.roleBadge(localRole(api.get())),localBadge)
+  assert.deepEqual(options().at(-1).options,{...badge,flags})
+  assert(!existsSync(config))
+  els.mcpsNav.onclick()
+  assert.deepEqual(messages.at(-1),{action:'mcps',scope:'travel'})
+  api.receiveMcps({mcps:structuredClone(servers)})
+  assert.equal(els.mcpEdits.hidden,false)
+  els.mcpReview.onclick()
+  assert.match(els.modal.text,/codex -p travel --no-daemon/)
+  els.cancel.onclick()
+  els.mcpDiscard.onclick()
+  els.mcpsBack.onclick()
+  els.reset.onclick()
+  assertHeader(false,true)
+  els.undo.onclick()
+  els.go.onclick()
+  api.loadBadges({'profile-editor-roles/everyday/release_auditor.toml':localBadge})
+  api.loadProfileOptions({everyday:{...badge,flags}})
+  api.receive(call(messages.at(-1)))
+  assert.equal(api.get().name,'everyday')
+  assert.deepEqual(readFileSync(config),original)
+  els.editProfile.onclick()
+  els.resetFlags.onclick()
+  els.profileIcon.onclick()
+  els.resetBadge.onclick()
+  els.applyBadge.onclick()
+  submit()
+  assert.deepEqual(options().at(-1).options,{})
+  els.copy.onclick()
+  assert.deepEqual(messages.at(-1),{action:'copy',text:'codex -p everyday'})
+
+  els.new.onclick()
+  els.name.value='new_trip'
+  els.go.onclick()
+  els.editProfile.onclick()
+  pickPlane()
+  els.profileName.value='Engineering'
+  els.profileFlags.value='--cd ~/Trips'
+  els.profileFlags.oninput()
+  assert.equal(els.profileCommand.textContent,'codex -p engineering --cd ~/Trips')
+  submit()
+  assert.equal(api.get().name,'Engineering')
+  const count=options().length
+  els.save.onclick()
+  const preview=messages.at(-1)
+  assert(!JSON.stringify(preview).includes('--cd ~/Trips'))
+  api.receive(call(preview))
+  assert.match(els.modal.text,/codex -p engineering --cd ~\/Trips/)
+  assert.equal(options().length,count)
+  els.go.onclick()
+  api.receive(call(messages.at(-1)))
+  assert.deepEqual(options().at(-1),{action:'profileOptions',name:'Engineering',options:{...badge,flags:'--cd ~/Trips'}})
+  assert.equal(api.get().name,'Engineering')
+  assert.match(els.app.text,/codex -p engineering --cd ~\/Trips/)
+  els.copy.onclick()
+  assert.deepEqual(messages.at(-1),{action:'copy',text:'codex -p engineering --cd ~/Trips'})
+  els.undo.onclick()
+  els.go.onclick()
+  api.receive(call(messages.at(-1)))
+  selectProfile('everyday')
+}
 els['removeRole'+roleIndex('global_release')].onclick()
 assert.match(els.modal.text,/Inherited from Global defaults/)
 els.cancel.onclick()

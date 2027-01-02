@@ -77,6 +77,12 @@ aside footer { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--
 .library-nav { border-top: 1px solid var(--line); padding: 10px 0; margin-top: 10px }
 main { margin-left: var(--rail); padding: 23px 30px 19px; max-width: 1160px; height: 100vh; overflow: auto }
 header { margin-bottom: 18px }
+.profile-heading { min-width: 0 }
+.profile-heading h1 { min-width: 0 }
+.profile-icon { display: inline-flex; color: var(--badge-ink) }
+#editProfile { color: var(--muted); padding: 6px; flex-shrink: 0 }
+#editProfile:hover, #editProfile:focus-visible { color: var(--purple) }
+#editProfile svg { width: 16px; height: 16px }
 .cmd { font: 12px ui-monospace, Menlo, monospace; -webkit-user-select: text; color: var(--muted); overflow-wrap: anywhere }
 .plain { padding: 4px; border-radius: 5px }
 .plain svg { height: 14px; width: 14px }
@@ -217,21 +223,31 @@ dialog .file-label { margin: 12px 0 6px }
   font: 12px/1.55 ui-monospace, Menlo, monospace; background: var(--tray); border-radius: 8px;
   padding: 12px; margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text;
 }
-dialog:has(.guide), dialog:has(#roleForm) { width: 548px }
+dialog:has(.guide), dialog:has(#roleForm), dialog:has(#profileForm) { width: 548px }
+#profileForm .role-identity { margin-top: 18px }
+.command-label { margin: 12px 0 5px }
+#resetFlags { color: var(--purple); font-size: 12px }
+#profileFlags, #profileName { font-family: ui-monospace, Menlo, monospace; height: 36px }
+#profileCommand {
+  display: block; padding: 10px; border-radius: 7px; background: var(--tray); font: 13px/1.5 ui-monospace, Menlo, monospace;
+  white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text;
+}
+#profileForm .hint { margin-top: 10px }
+#profileError { color: var(--danger); margin-bottom: 0 }
 #roleForm h2 svg { width: 22px; height: 22px }
 #roleForm > p { margin: 6px 0 15px }
 #roleForm > label { margin-top: 13px }
 #roleForm label > span:not(#roleLevel) { font-weight: 400; color: var(--muted); margin-left: 4px }
 #roleName { font-family: ui-monospace, Menlo, monospace }
 .role-identity { display: grid; grid-template-columns: minmax(0, 1fr) 195px; gap: 14px }
-#roleIcon {
+#roleIcon, #profileIcon {
   margin-top: 6px; height: 36px; width: 100%; padding: 4px 9px 4px 5px; justify-content: start;
   font-size: 12.5px; font-weight: 500; color: var(--ink);
 }
 #roleName { height: 36px }
-#roleIcon > svg { color: var(--muted); width: 14px; margin-left: auto }
-#roleIcon .role-badge { width: 25px; height: 25px; border-radius: 6px }
-#roleIcon:hover > svg { color: var(--purple) }
+:is(#roleIcon, #profileIcon) > svg { color: var(--muted); width: 14px; margin-left: auto }
+:is(#roleIcon, #profileIcon) .role-badge { width: 25px; height: 25px; border-radius: 6px }
+:is(#roleIcon, #profileIcon):hover > svg { color: var(--purple) }
 #roleForm textarea {
   display: block; margin-top: 6px; min-height: 76px; width: 100%; resize: vertical; font: 13px/1.45 -apple-system, sans-serif;
   padding: 8px 9px; color: var(--ink); border: 1px solid var(--border); border-radius: 7px; background: var(--field);
