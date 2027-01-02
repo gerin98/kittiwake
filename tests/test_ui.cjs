@@ -38,9 +38,16 @@ function clearChildren(element) {
 function elem(id) {
   const el = {id, value:'', ...props(), focus(){document.activeElement=this}, reportValidity(){return true},
     click(){this.onclick()}, scrollIntoView(){},
+    images:[],
+    querySelector(selector) {
+      assert.equal(selector,'.role-badge')
+      const images = this.images
+      return {append:image=>images.push(image.src)}
+    },
     showModal(){this.open=true}, close(){this.open=false},
     set innerHTML(v) {
       this.text = v
+      this.images = []
       clearChildren(this)
       this.children = [...v.matchAll(/id="([a-zA-Z0-9]+)"/g)].map(m => m[1])
       this.children.forEach(elem)
@@ -66,6 +73,14 @@ const document = {
 }
 const media = {matches:false, addEventListener(type, fn) { this.change=fn }}
 const window = {
+  Image:class {
+    set src(value) {
+      assert.match(value,/^data:image\/(png|svg\+xml);base64,/)
+      this.source = value
+      if (!value.endsWith('broken')) this.onload()
+    }
+    get src() { return this.source }
+  },
   initialTheme:'dark', matchMedia:() => media,
   addEventListener(key, fn){this[key]=fn},
   webkit:{messageHandlers:{profiles:{postMessage:m => messages.push(structuredClone(m))}}}
@@ -655,6 +670,7 @@ function returnFromGroup() {
   els.currentNav.onclick()
   assert.equal(els.editor.hidden,false)
 }
+const logo = 'data:image/png;base64,AQ==', darkLogo = 'data:image/svg+xml;base64,Ag=='
 {
   const authored = {gitAuthor:'Alex <Dev> & Co',suggestCustom:true}
   const catalogItems = {
@@ -668,16 +684,21 @@ function returnFromGroup() {
       {...servers[0],key:'profile',groupKey:'direct',profile:'everyday',locations:[
         {label:'Profile settings',path:'/example/everyday.config.toml'}]},
       {...servers[0],key:'foreign',name:'another_demo',gitAuthor:'Someone Else'}],
-    plugins
+    plugins:[{...plugins[0],icon:logo,iconDark:darkLogo},
+      {...plugins[1],icon:'https://example.invalid/ignored.png',iconDark:'data:image/png;base64,broken'},plugins[2]]
   }
   const beforeLoad = messages.length
   els.skillsNav.onclick()
-  for (const kind of ['plugins','mcps','skills']) {
+  for (const kind of ['skills','mcps','plugins']) {
     const request = readRequest('catalog',kind)
     assert(!request.scope)
     const rows = catalogItems[kind].map(({enabled,editable,disabledByPlugin,...fields})=>fields)
     replyTo(request,{[kind]:rows})
+    if (kind === 'skills') assert.deepEqual(els.catalogItem1.images,[])
   }
+  assert.deepEqual(els.catalogItem1.images,[logo,darkLogo])
+  assert.deepEqual(els.catalogItem3.images,[]) // Same plugin name, different marketplace.
+  assert.deepEqual(els.catalogDetails.images,[]) // Personal skill.
   assert(!messages.slice(beforeLoad).some(m=>['skillGroup','mcpGroup','preview','save'].includes(m.action)))
   assert.match(els.catalogList.text,/catalog-pill tone-teal">Personal</)
   assert.match(els.catalogList.text,/catalog-pill tone-violet">notion@garden</)
@@ -868,6 +889,7 @@ assert.deepEqual(api.get(),draft)
   assert.equal(document.activeElement,els.catalogItem1)
   assert.equal(els.catalogItem0.tabIndex,-1)
   assert.equal(els.catalogItem1.tabIndex,0)
+  assert.deepEqual(els.catalogDetails.images,[logo,darkLogo])
   readOnly()
   for (const label of ['notion:draft','garden','Example','1.2','&lt;notes_server&gt;'])
     assert(els.catalogDetails.text.includes(label),label)
@@ -875,11 +897,15 @@ assert.deepEqual(api.get(),draft)
   els.related0.onclick()
   assert.equal(els.mcpsNav['aria-current'],'page')
   assert.match(els.catalogDetails.text,/&lt;notes_server&gt;/)
+  assert.deepEqual(els.catalogItem3.images,[logo,darkLogo])
+  assert.deepEqual(els.catalogDetails.images,[logo,darkLogo])
   assert.match(els.catalogDetails.text,/garden/)
   els.catalogParent.onclick()
   assert.equal(els.pluginsNav['aria-current'],'page')
   readOnly()
   assert.equal(els.catalogEdit.hidden,true)
+  assert.deepEqual(els.catalogItem0.images,[logo,darkLogo])
+  assert.deepEqual(els.catalogDetails.images,[logo,darkLogo])
   assert.match(els.catalogList.text,/catalog-pill tone-blue">Included with Codex</)
   assert.match(els.catalogDetails.text,/catalog-pill tone-violet">garden</)
   assert.match(els.catalogDetails.text,/Write &lt;notes&gt;/)
@@ -894,10 +920,12 @@ assert.deepEqual(api.get(),draft)
   els.catalogItem1.onclick()
   assert.match(els.catalogDetails.text,/other/)
   assert.doesNotMatch(els.catalogDetails.text,/garden|Example|&lt;notes_server&gt;/)
+  assert.deepEqual(els.catalogDetails.images,[])
   assert.match(els.catalogDetails.text,/Unavailable in this profile/)
   els.mcpsNav.onclick()
   els.catalogItem0.onclick()
   readOnly()
+  assert.deepEqual(els.catalogDetails.images,[]) // Direct MCP.
   assert.match(els.catalogDetails.text,/Launch script/)
   assert.match(els.catalogDetails.text,/&quot;&lt;Tools&gt;&quot;/)
   assert.match(els.catalogDetails.text,/config\.toml/)

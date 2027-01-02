@@ -17,6 +17,21 @@ function catalogPill(category, label) {
   return `<span class="catalog-pill tone-${catalogTones[category] || 'slate'}">${esc(label)}</span>`
 }
 
+function showPluginIcon(container, plugin) {
+  if (!plugin) return
+  for (const field of ['icon', 'iconDark']) {
+    const source = plugin[field]
+    if (typeof source !== 'string' || !/^data:image\/(png|svg\+xml);base64,/.test(source)) continue
+    const badge = container.querySelector('.role-badge')
+    const image = new window.Image()
+    image.alt = ''
+    image.className = field
+    // Keep the original glyph until WebKit has decoded a replacement.
+    image.onload = () => badge.append(image)
+    image.src = source
+  }
+}
+
 function catalogLabel(kind, item) {
   const inventory = inventories[kind]
   const group = inventory.groupFor(item)
@@ -123,6 +138,7 @@ const catalog = {
       list.id = null
       if (Array.isArray(data[kind])) {
         list.items = data[kind]
+        if (kind === 'plugins') list.providers = new Map(list.items.map(p => [identity(kind,p),p]))
         inventories[kind].readGroups(data)
       } else list.error = data.error || 'Codex didn’t return this list.'
       if (data.issues) list.error = 'This list may be incomplete. Refresh to try again.'
@@ -141,6 +157,8 @@ const catalog = {
   render() {
     const kind = page
     const list = this.lists.get(kind)
+    const provider = item => kind === 'plugins' ? item :
+      this.lists.get('plugins').providers?.get(pluginName(item))
     const {items, selection} = list
     const loading = [...this.lists.values()].some(entry => entry.id !== null)
     $('catalog').setAttribute('aria-busy', String(loading))
@@ -195,6 +213,7 @@ const catalog = {
       </button>`
     }).join('') || `<p class="skill-empty">${empty}</p>`
     for (const [position,i] of visible.entries()) {
+      showPluginIcon($('catalogItem'+i), provider(items[i]))
       const select = () => {
         list.missing = false
         list.requested = null
@@ -216,16 +235,14 @@ const catalog = {
     if (active === undefined) $('catalogDetails').innerHTML = list.missing ?
       '<p>This tool is unavailable in the catalog. Refresh to try again.</p>' : ''
     else {
-      this.details(kind,items[active])
+      this.details(kind,items[active],provider(items[active]))
       if (selection) $('catalogItem'+active).scrollIntoView?.({block:'nearest'})
     }
     if (focus?.startsWith('catalogItem')) $(focus)?.focus({preventScroll:true})
   },
 
-  details(kind,item) {
+  details(kind,item,plugin) {
     const inventory = inventories[kind]
-    const plugin = kind === 'plugins' ? item :
-      this.lists.get('plugins').items.find(p => identity('plugins',p) === pluginName(item))
     const owner = plugin ? identity('plugins', plugin) : pluginName(item)
     const fields = []
     const add = (key, value, category) => {
@@ -287,6 +304,7 @@ const catalog = {
       ${links.map(({id,child},i) => `<button class="plain related" id="related${i}" ${child.key ? '' : 'disabled'}>
         ${icon(inventories[id].glyph)}<span>${esc(child.title || child.name)}</span>
         <small>${id === 'skills' ? 'Skill' : 'MCP server'}${child.key ? ' ›' : ''}</small></button>`).join('')}`
+    showPluginIcon($('catalogDetails'), plugin)
     if (this.editing) {
       for (const key of Object.keys(inventory.groups)) {
         click(inventory.prefix+'Group'+key, () => this.confirmGroup(inventory, item, key))

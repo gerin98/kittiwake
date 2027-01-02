@@ -547,6 +547,20 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
       });
       const fits = node => node.scrollWidth <= node.clientWidth + 1;
       const fail = message => { throw new Error(message) };
+      const checkBadge = async (container, source) => {
+        const badge = container.querySelector('.role-badge');
+        const visible = node => node.getBoundingClientRect().width > 0;
+        const image = () => [...badge.querySelectorAll('img')].find(img => img.src === source);
+        if (source && !image()) await new Promise(resolve => {
+          const observer = new MutationObserver(() => { if (image()) finish(); });
+          const finish = () => { observer.disconnect(); clearTimeout(timer); resolve(); };
+          const timer = setTimeout(finish, 1500);
+          observer.observe(badge, {childList:true});
+        });
+        const shown = [...badge.children].filter(visible);
+        if (shown.length !== 1 || shown[0] !== (source ? image() : badge.querySelector('svg')))
+          fail('Catalog icon in '+container.id);
+      };
       try {
         window.setTheme(profile ? 'dark' : 'light');
         get('plus').click();
@@ -630,6 +644,10 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
           for (const [i,item] of records.items.entries()) {
             get('catalogItem'+i).click();
             if (!pane.textContent.includes(item.name) || !fits(pane)) fail(kind+' detail');
+            const plugin = kind === 'plugins' ? item :
+              catalog.lists.get('plugins').providers?.get(pluginName(item));
+            const source = profile ? plugin?.iconDark || plugin?.icon : plugin?.icon;
+            await Promise.all([checkBadge(get('catalogItem'+i), source), checkBadge(pane, source)]);
             if (kind === 'mcps' && (pane.querySelectorAll('[id^="revealMcp"]').length !== item.locations.length
               || pane.querySelectorAll('[id^="copyMcp"]').length !== item.locations.length+Number(!!item.endpoint)))
               fail('MCP locations');

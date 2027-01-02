@@ -37,6 +37,8 @@ Plugin switches change the plugin’s `enabled` setting. For example, you can le
 
 In the sidebar under **Tool catalog**, choose **Skills**, **MCPs** or **Plugins**. Search the list and select an item to see its details. The catalog is independent of the profile you’re editing. You can [organize skills and servers](#move-a-tool-to-another-group) here. Switches stay in the profile editor. It includes disabled tools when Codex or a local plugin manifest supplies their details. Follow links between a plugin and its tools to check which installation supplies them.
 
+The catalog shows a plugin’s local icon beside the plugin, its skills and its MCP servers. Direct connections and tools without a usable icon keep their gray badges. Kittiwake never downloads icons or starts servers to find them.
+
 Select the same profile in the sidebar to return to your tab, search and filters. Your pending edits stay open.
 
 ## Compare saved profiles
