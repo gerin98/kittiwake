@@ -552,9 +552,13 @@ final class Editor: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
           await ready(results);
           const list = inventories[kind];
           const items = list.items;
-          if (!items || list.error || get(kind).hidden || get(prefix+'Scope')
-            || results.querySelectorAll('.inventory-row').length !== items.length
-            || !fits(get(kind)) || !fits(get('editor'))) fail(kind+' inventory or layout');
+          if (!items || list.error) fail(kind+' inventory unavailable');
+          if (get(kind).hidden || get(prefix+'Scope')) fail(kind+' tab visibility or scope');
+          const rows = results.querySelectorAll('.inventory-row').length;
+          if (rows !== items.length) fail(kind+' rendered '+rows+' of '+items.length+' rows');
+          for (const node of [get(kind), get('editor')]) {
+            if (!fits(node)) fail(kind+' '+node.id+' width '+node.scrollWidth+' exceeds '+node.clientWidth);
+          }
           for (const [i,item] of items.entries()) {
             const control = get(prefix+'Switch'+i);
             const row = control?.closest('.inventory-row');
